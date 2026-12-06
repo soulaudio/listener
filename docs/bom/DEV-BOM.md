@@ -4,9 +4,9 @@ Verified **2026-12-06** against every distributor API this repo has credentials 
 
 ⚠ **MPN differs** means the vendor answered this query with a different part number. Sometimes that is the vendor's own spelling of the same product; sometimes it is a SUBSTITUTE. Farnell answers `SN74LVC1G3157DCKR` with `FSA3157P6X` — 30,585 in stock and `NO_LONGER_MANUFACTURED` — which without this flag would read as the TI part being well stocked there. Every one of these needs an eye before it is ordered; none of them is automatically wrong.
 
-Every product link below was fetched on 2026-12-06: **15** returned HTTP 206, **37** returned HTTP 403. **403** is the healthy answer from a distributor that declines to render for a non-browser — Digi-Key, TME and Farnell all do — and **206** is Mouser serving the ranged request. Only **404** means the link is wrong, and those are marked in the table.
+Every product link below was fetched on 2026-12-06: **22** returned HTTP 206, **52** returned HTTP 403. **403** is the healthy answer from a distributor that declines to render for a non-browser — Digi-Key, TME and Farnell all do — and **206** is Mouser serving the ranged request. Only **404** means the link is wrong, and those are marked in the table.
 
-Status alone is not the test — a **403** is the healthy answer from a distributor that declines to render for a non-browser, and a *wrong* URL answers 403 too. So each link is followed and its DESTINATION judged: a 404, or a landing on a no-results page (which Farnell serves with a 200), counts as dead. **0** of 52 failed that test.
+Status alone is not the test — a **403** is the healthy answer from a distributor that declines to render for a non-browser, and a *wrong* URL answers 403 too. So each link is followed and its DESTINATION judged: a 404, or a landing on a no-results page (which Farnell serves with a 200), counts as dead. **0** of 74 failed that test.
 
 **≈ EUR** converts the qty-1 price at the European Central Bank's daily reference rate for **2026-12-04** (1 EUR = 24.398 CZK, 0.83413 GBP). It is an indication for comparing offers, not a quote — the rate moves daily, and what a distributor actually charges depends on its own rate, VAT and shipping. The original column is the figure the vendor published; the converted one is arithmetic this document did, and is shown separately so the two are never confused.
 
@@ -36,6 +36,10 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 
 **Why:** The whole point of this list. Carries the STM32H7A3ZI itself — the exact MCU the firmware is already built for (`embassy-stm32` feature `stm32h7a3zi`), so `cargo run -p board-h7a3` has somewhere to run today rather than after a board spin. On-board ST-LINK/V3E means no separate probe to start, and the ZI package brings out SAI, SDMMC1, QUADSPI and FMC on the Zio headers.
 
+**Substitute — `STM32H7B3I-DK`** · digikey, 58 in stock, 164.73 EUR (≈ 164.73 EUR)
+
+Carries an STM32H7B3LI. The spec lists `STM32H7B3ZIT6` as the MCU's **Alternate**, so this moves the firmware target to a part the requirement already accepts — same family and memory map, more flash. No other board carries an H7A3; the rest of the Nucleo-144 range is a different H7 and a different `embassy-stm32` feature.
+
 | vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
 |---|---|---:|---:|---:|---:|---|---|---|
 | mouser | stocked | 300 | 1 | 36.02 EUR | 36.02 | — | — | [511-NUCLEO-H7A3ZI-Q](https://cz.mouser.com/en/ProductDetail/STMicroelectronics/NUCLEO-H7A3ZI-Q?qs=%252B6g0mu59x7KVL6wn5Db4%252Bg%3D%3D) |
@@ -48,9 +52,17 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 
 **Why:** For the real board, which has SWD pads and no on-board probe. Also the thing to reach for when the NUCLEO's ST-LINK is busy being a VCP. `.cargo/config.toml` already runs `probe-rs run --chip STM32H7A3ZITxQ`.
 
+**Substitute — `STLINK-V3SET`** · mouser, 4088 in stock, 38.26 EUR (≈ 38.26 EUR)
+
+The full modular kit — same probe, more adapters and a case. Buy this instead if you want the breakout; it is not an addition.
+
+**Substitute — `ST-LINK/V2-ISOL`** · farnell, 868 in stock, 1776.58 CZK (≈ 72.82 EUR)
+
+The older V2 with galvanic isolation. Slower, and the one to reach for when the target does not share a ground with the host. **On Farnell**, which the V3MINIE is not.
+
 | vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
 |---|---|---:|---:|---:|---:|---|---|---|
-| mouser | stocked | 1783 | 1 | 22.65 EUR | 22.65 | — | — | [511-STLINK-V3MINIE](https://cz.mouser.com/en/ProductDetail/STMicroelectronics/STLINK-V3MINIE?qs=MyNHzdoqoQKcLQe5Jawcgw%3D%3D) |
+| mouser | stocked | 1781 | 1 | 22.65 EUR | 22.65 | — | — | [511-STLINK-V3MINIE](https://cz.mouser.com/en/ProductDetail/STMicroelectronics/STLINK-V3MINIE?qs=MyNHzdoqoQKcLQe5Jawcgw%3D%3D) |
 | farnell | stocked | 645 | 1 | 606.54 CZK | 24.86 | KAŽDÝ | STOCKED | [3953430](https://cz.farnell.com/stmicroelectronics/stlink-v3minie/debugger-prog-probe-32bit-arm/dp/3953430) |
 | digikey | carried, 0 in stock | 0 | 1 | 22.65 EUR | 22.65 | — | Active | [497-STLINK-V3MINIE-ND](https://www.digikey.nl/en/products/detail/stmicroelectronics/STLINK-V3MINIE/16284301) |
 | tme | carried, 0 in stock | 0 | 1 | 25.90 EUR | 25.90 | — | — | [STLINK-V3MINIE](https://www.tme.eu/en/details/stlink-v3minie/) |
@@ -62,6 +74,10 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 **Why:** microSD on a breakout, because NUCLEO-H7A3ZI-Q has no card slot and `dap/storage-fat32` has nothing to read without one. Wires to SDMMC1 on the Zio header.
 
 > **Not on Farnell, and no equivalent there.** Farnell carries MikroElektronika click boards but not this one; a catalogue search returned development boards, not microSD breakouts. Buy from Mouser (69) or Digi-Key (32).
+
+**Substitute — `MIKROE-335`** · digikey, 24 in stock, 5.33 EUR (≈ 5.33 EUR)
+
+MikroElektronika's SD proto board. **Full-size SD, not microSD** — electrically the same four-wire SDIO, mechanically a different card. Fine for bring-up, wrong for checking the socket this board actually uses.
 
 | vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
 |---|---|---:|---:|---:|---:|---|---|---|
@@ -77,6 +93,10 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 
 > **Not on Farnell — and the class is not either.** Farnell stocks consumer microSD (`SDSQXCG-032G-GN6MA`, 3154; `INMSDH32G10-90U1`, 6331) but nothing industrial. That difference is the reason this line exists, so a consumer card is not a substitute: see the note above about power-cuts mid-write. Digi-Key (1167) or TME (134).
 
+**Substitute — `SFSD016GN1AM1TB-E-CE-23P-STD`** · digikey, 10 in stock, 142.79 EUR (≈ 142.79 EUR)
+
+Swissbit industrial, same pSLC class and the same reason for choosing it. Larger and thinner stock — ten pieces against Kingston's eleven hundred.
+
 | vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
 |---|---|---:|---:|---:|---:|---|---|---|
 | digikey | stocked | 1167 | 1 | 72.81 EUR | 72.81 | — | Active | [6318-SDCIT2/8GB-ND](https://www.digikey.nl/en/products/detail/kingston-technology/SDCIT2-8GB/28521680) |
@@ -90,6 +110,10 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 **Why:** QFN-40 to DIP-40 adapter, because the CS43131 below is a QFN-40 and the instruction to hand-solder it was previously pointed at nothing. Two, to match the two DAC dice.
 
 > **Not on Farnell.** Farnell does carry Chip Quik adapters — `PA0001C`, SOIC-8 — but no QFN-40 part in any search tried. Digi-Key (25).
+
+**Substitute — `IPC0044`** · digikey, 60 in stock, 11.18 EUR (≈ 11.18 EUR)
+
+QFN-40 to **DIP-44** rather than DIP-40: same 40 pads, a wider carrier. More stock (60 against 25) and more room to land wires.
 
 | vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
 |---|---|---:|---:|---:|---:|---|---|---|
@@ -178,6 +202,10 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 *Hirose*
 
 **Why:** The e-ink panel's 24-pin 0.5 mm FPC connector. `dap/eink-ssd1677` is written and has never driven a physical panel; this is the half of that link a distributor sells.
+
+**Substitute — `FH34SRJ-24S-0.5SH(50)`** · mouser, 24756 in stock, 1.28 EUR (≈ 1.28 EUR)
+
+Hirose, 24 positions, 0.5 mm, and a **different series**. Check contact orientation and stack height against the panel's own FPC before ordering: 24-way 0.5 mm names a pitch and a count, not a mating geometry.
 
 | vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
 |---|---|---:|---:|---:|---:|---|---|---|
