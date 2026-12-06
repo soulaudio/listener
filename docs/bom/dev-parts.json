@@ -18,14 +18,30 @@
       "qty": 1,
       "mpn": "NUCLEO-H7A3ZI-Q",
       "manufacturer": "STMicroelectronics",
-      "why": "The whole point of this list. Carries the STM32H7A3ZI itself — the exact MCU the firmware is already built for (`embassy-stm32` feature `stm32h7a3zi`), so `cargo run -p board-h7a3` has somewhere to run today rather than after a board spin. On-board ST-LINK/V3E means no separate probe to start, and the ZI package brings out SAI, SDMMC1, QUADSPI and FMC on the Zio headers."
+      "why": "The whole point of this list. Carries the STM32H7A3ZI itself — the exact MCU the firmware is already built for (`embassy-stm32` feature `stm32h7a3zi`), so `cargo run -p board-h7a3` has somewhere to run today rather than after a board spin. On-board ST-LINK/V3E means no separate probe to start, and the ZI package brings out SAI, SDMMC1, QUADSPI and FMC on the Zio headers.",
+      "alternates": [
+        {
+          "mpn": "STM32H7B3I-DK",
+          "why": "Carries an STM32H7B3LI. The spec lists `STM32H7B3ZIT6` as the MCU's **Alternate**, so this moves the firmware target to a part the requirement already accepts — same family and memory map, more flash. No other board carries an H7A3; the rest of the Nucleo-144 range is a different H7 and a different `embassy-stm32` feature."
+        }
+      ]
     },
     {
       "ref": "2",
       "qty": 1,
       "mpn": "STLINK-V3MINIE",
       "manufacturer": "STMicroelectronics",
-      "why": "For the real board, which has SWD pads and no on-board probe. Also the thing to reach for when the NUCLEO's ST-LINK is busy being a VCP. `.cargo/config.toml` already runs `probe-rs run --chip STM32H7A3ZITxQ`."
+      "why": "For the real board, which has SWD pads and no on-board probe. Also the thing to reach for when the NUCLEO's ST-LINK is busy being a VCP. `.cargo/config.toml` already runs `probe-rs run --chip STM32H7A3ZITxQ`.",
+      "alternates": [
+        {
+          "mpn": "STLINK-V3SET",
+          "why": "The full modular kit — same probe, more adapters and a case. Buy this instead if you want the breakout; it is not an addition."
+        },
+        {
+          "mpn": "ST-LINK/V2-ISOL",
+          "why": "The older V2 with galvanic isolation. Slower, and the one to reach for when the target does not share a ground with the host. **On Farnell**, which the V3MINIE is not."
+        }
+      ]
     },
     {
       "ref": "3",
@@ -34,7 +50,13 @@
       "manufacturer": "MikroElektronika",
       "why": "microSD on a breakout, because NUCLEO-H7A3ZI-Q has no card slot and `dap/storage-fat32` has nothing to read without one. Wires to SDMMC1 on the Zio header.",
       "alt_search": "microSD card socket breakout board module",
-      "farnell_note": "**Not on Farnell, and no equivalent there.** Farnell carries MikroElektronika click boards but not this one; a catalogue search returned development boards, not microSD breakouts. Buy from Mouser (69) or Digi-Key (32)."
+      "farnell_note": "**Not on Farnell, and no equivalent there.** Farnell carries MikroElektronika click boards but not this one; a catalogue search returned development boards, not microSD breakouts. Buy from Mouser (69) or Digi-Key (32).",
+      "alternates": [
+        {
+          "mpn": "MIKROE-335",
+          "why": "MikroElektronika's SD proto board. **Full-size SD, not microSD** — electrically the same four-wire SDIO, mechanically a different card. Fine for bring-up, wrong for checking the socket this board actually uses."
+        }
+      ]
     },
     {
       "ref": "4",
@@ -43,7 +65,13 @@
       "manufacturer": "Kingston",
       "why": "The card itself. `dap/storage-fat32` has nothing to mount without one, and the breakout above is an empty socket — an omission a reader caught before the first order went out. Industrial pSLC rather than a consumer card on purpose: this is the part that gets power-cut mid-write a thousand times during bring-up, and a consumer card answers that by corrupting quietly. Two, so a suspected bad card can be ruled out in one swap.",
       "alt_search": "industrial microSD memory card 8GB",
-      "farnell_note": "**Not on Farnell — and the class is not either.** Farnell stocks consumer microSD (`SDSQXCG-032G-GN6MA`, 3154; `INMSDH32G10-90U1`, 6331) but nothing industrial. That difference is the reason this line exists, so a consumer card is not a substitute: see the note above about power-cuts mid-write. Digi-Key (1167) or TME (134)."
+      "farnell_note": "**Not on Farnell — and the class is not either.** Farnell stocks consumer microSD (`SDSQXCG-032G-GN6MA`, 3154; `INMSDH32G10-90U1`, 6331) but nothing industrial. That difference is the reason this line exists, so a consumer card is not a substitute: see the note above about power-cuts mid-write. Digi-Key (1167) or TME (134).",
+      "alternates": [
+        {
+          "mpn": "SFSD016GN1AM1TB-E-CE-23P-STD",
+          "why": "Swissbit industrial, same pSLC class and the same reason for choosing it. Larger and thinner stock — ten pieces against Kingston's eleven hundred."
+        }
+      ]
     },
     {
       "ref": "5",
@@ -52,7 +80,13 @@
       "manufacturer": "Proto Advantage",
       "why": "QFN-40 to DIP-40 adapter, because the CS43131 below is a QFN-40 and the instruction to hand-solder it was previously pointed at nothing. Two, to match the two DAC dice.",
       "alt_search": "QFN to DIP SMT adapter breakout",
-      "farnell_note": "**Not on Farnell.** Farnell does carry Chip Quik adapters — `PA0001C`, SOIC-8 — but no QFN-40 part in any search tried. Digi-Key (25)."
+      "farnell_note": "**Not on Farnell.** Farnell does carry Chip Quik adapters — `PA0001C`, SOIC-8 — but no QFN-40 part in any search tried. Digi-Key (25).",
+      "alternates": [
+        {
+          "mpn": "IPC0044",
+          "why": "QFN-40 to **DIP-44** rather than DIP-40: same 40 pads, a wider carrier. More stock (60 against 25) and more room to land wires."
+        }
+      ]
     },
     {
       "ref": "6",
@@ -90,7 +124,13 @@
       "mpn": "FH12-24S-0.5SH(55)",
       "manufacturer": "Hirose",
       "why": "The e-ink panel's 24-pin 0.5 mm FPC connector. `dap/eink-ssd1677` is written and has never driven a physical panel; this is the half of that link a distributor sells.",
-      "alt_search": "FPC FFC ZIF connector 24 way 0.5mm"
+      "alt_search": "FPC FFC ZIF connector 24 way 0.5mm",
+      "alternates": [
+        {
+          "mpn": "FH34SRJ-24S-0.5SH(50)",
+          "why": "Hirose, 24 positions, 0.5 mm, and a **different series**. Check contact orientation and stack height against the panel's own FPC before ordering: 24-way 0.5 mm names a pitch and a count, not a mating geometry."
+        }
+      ]
     },
     {
       "ref": "11",
