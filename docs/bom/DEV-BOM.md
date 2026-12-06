@@ -1,0 +1,152 @@
+# DEV BOM — what to put on a desk to start
+
+Verified **2026-12-06** against every distributor API this repo has credentials for. Produced by `tools/bom-verify.py`, which ships with the Farnell distributor work and is not on `main` yet — until it is, this file is the record of that run. Command: `tools/bom-verify.py dev`.
+
+⚠ **MPN differs** means the vendor answered this query with a different part number. Sometimes that is the vendor's own spelling of the same product; sometimes it is a SUBSTITUTE. Farnell answers `SN74LVC1G3157DCKR` with `FSA3157P6X` — 30,585 in stock and `NO_LONGER_MANUFACTURED` — which without this flag would read as the TI part being well stocked there. Every one of these needs an eye before it is ordered; none of them is automatically wrong.
+
+Every product link below was fetched on 2026-12-06: **8** returned HTTP 206, **22** returned HTTP 403. **403** is the healthy answer from a distributor that declines to render for a non-browser — Digi-Key, TME and Farnell all do — and **206** is Mouser serving the ranged request. Only **404** means the link is wrong, and those are marked in the table.
+
+This checks the URL *shape*, not the product: a deliberately invalid Farnell sku also answers 403, because the bot wall replies before the router. That a part exists is established by the API response that produced the row, not by the link.
+
+`factory lead` is the vendor's manufacturing lead time, NOT a delivery estimate. It is routinely in the hundreds of days beside a healthy stock figure, and means what happens after the shelf empties.
+
+Stock figures are the vendor's own and go stale fastest of anything here — treat them as *was true on the date above*, not as a promise. Prices are qty-1 and carry their currency; they are **not** totalled across currencies, because Farnell's Czech storefront bills in CZK and a single number over mixed currencies is wrong by the exchange rate.
+
+| vendor | ships from | EU? |
+|---|---|---|
+| Transfer Multisort Elektronik | PL | yes |
+| Mouser Electronics | DE | yes |
+| Digi-Key | NL | yes |
+| Farnell (element14) | GB | **import** |
+
+**9 line(s): 9 stocked, 0 carried but at zero, 0 found at no vendor.**
+
+Everything below was probed against all four distributor APIs **before** it was written down, so nothing here is a part number somebody hoped existed. What did not survive that is recorded at the bottom rather than deleted.
+
+This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec — see `MVP-BOM.md` for why that is a decision and not a derivation.
+
+
+## 1 — `NUCLEO-H7A3ZI-Q` × 1
+
+*STMicroelectronics*
+
+**Why:** The whole point of this list. Carries the STM32H7A3ZI itself — the exact MCU the firmware is already built for (`embassy-stm32` feature `stm32h7a3zi`), so `cargo run -p board-h7a3` has somewhere to run today rather than after a board spin. On-board ST-LINK/V3E means no separate probe to start, and the ZI package brings out SAI, SDMMC1, QUADSPI and FMC on the Zio headers.
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| mouser | stocked | 300 | 36.02 EUR | 364 d | — | [511-NUCLEO-H7A3ZI-Q](https://cz.mouser.com/en/ProductDetail/STMicroelectronics/NUCLEO-H7A3ZI-Q?qs=%252B6g0mu59x7KVL6wn5Db4%252Bg%3D%3D) |
+| farnell | stocked | 286 | 841.47 CZK | 178 d | STOCKED | [3297729](https://cz.farnell.com/stmicroelectronics/nucleo-h7a3zi-q/dp/3297729) |
+| digikey | stocked | 235 | 36.34 EUR | 693 d | Active | [497-NUCLEO-H7A3ZI-Q-ND](https://www.digikey.nl/en/products/detail/stmicroelectronics/NUCLEO-H7A3ZI-Q/11482046) |
+
+## 2 — `STLINK-V3MINIE` × 1
+
+*STMicroelectronics*
+
+**Why:** For the real board, which has SWD pads and no on-board probe. Also the thing to reach for when the NUCLEO's ST-LINK is busy being a VCP. `.cargo/config.toml` already runs `probe-rs run --chip STM32H7A3ZITxQ`.
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| mouser | stocked | 1787 | 22.65 EUR | 364 d | — | [511-STLINK-V3MINIE](https://cz.mouser.com/en/ProductDetail/STMicroelectronics/STLINK-V3MINIE?qs=MyNHzdoqoQKcLQe5Jawcgw%3D%3D) |
+| farnell | stocked | 645 | 606.54 CZK | 328 d | STOCKED | [3953430](https://cz.farnell.com/stmicroelectronics/stlink-v3minie/dp/3953430) |
+| digikey | carried, 0 in stock | 0 | 22.65 EUR | 693 d | Active | [497-STLINK-V3MINIE-ND](https://www.digikey.nl/en/products/detail/stmicroelectronics/STLINK-V3MINIE/16284301) |
+| tme | carried, 0 in stock | 0 | 25.90 EUR | — | — | [STLINK-V3MINIE](https://www.tme.eu/en/details/stlink-v3minie/) |
+
+## 3 — `MIKROE-924` × 1
+
+*MikroElektronika*
+
+**Why:** microSD on a breakout, because NUCLEO-H7A3ZI-Q has no card slot and `dap/storage-fat32` has nothing to read without one. Wires to SDMMC1 on the Zio header.
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| mouser | stocked | 69 | 16.87 EUR | 28 d | — | [932-MIKROE-924](https://cz.mouser.com/en/ProductDetail/Mikroe/MIKROE-924?qs=0mHCQrogWRKzQFR3rVQlfg%3D%3D) |
+| digikey | stocked | 32 | 16.87 EUR | 28 d | Active | [1471-1303-ND](https://www.digikey.nl/en/products/detail/mikroelektronika/MIKROE-924/4495667) |
+| tme | stocked | 1 | 18.89 EUR | — | — | [MIKROE-924](https://www.tme.eu/en/details/mikroe-924/) |
+
+## 4 — `CS43131-CNZ` × 2
+
+*Cirrus Logic*
+
+**Why:** The DAC the V2 spec picks, and the one part of the audio path a NUCLEO cannot stand in for. Two, because the first QFN-40 hand-soldered to a breakout is not usually the one that works. Cirrus' own CDB43131 eval board is carried by none of the four distributors — checked.
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| digikey | stocked | 331 | 16.44 EUR | 140 d | Active | [598-2473-ND](https://www.digikey.nl/en/products/detail/cirrus-logic-inc/CS43131-CNZ/7388594) |
+| mouser | carried, 0 in stock | 0 | — | — | — | [777-CS43131-CNZ](https://cz.mouser.com/en/ProductDetail/Cirrus-Logic/CS43131-CNZ?qs=%252BEew9%252B0nqrDUhBYVE1mW3Q%3D%3D) |
+
+## 5 — `ASV-22.5792MHZ-LR-T` × 1
+
+*ABRACON*
+
+**Why:** The 44.1 kHz MCLK family. Both oscillators are listed because the dual-oscillator design exists precisely so neither rate is resampled, and proving that needs both present.
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| tme | stocked | 17000 | — | — | — | [ASV22.5792MHZLRT-0](https://www.tme.eu/en/details/asv22.5792mhzlrt-0/) |
+| digikey | stocked | 1319 | 2.11 EUR | 84 d | Active | [535-ASV-22.5792MHZ-LR-TCT-ND](https://www.digikey.nl/en/products/detail/abracon-llc/ASV-22-5792MHZ-LR-T/15995980) |
+| farnell | carried, 0 in stock | 0 | — | 92 d | STOCKED | [3820551](https://cz.farnell.com/abracon/asv-22-5792mhz-lr-t/dp/3820551) |
+| mouser | carried, 0 in stock | 0 | 2.06 EUR | 84 d | — | [815-ASV225792MHZLRT](https://cz.mouser.com/en/ProductDetail/ABRACON/ASV-22.5792MHZ-LR-T?qs=fnpEE5GccuOy%2FTECAxvETg%3D%3D) |
+
+## 6 — `ASV-24.576MHZ-EJ-T` × 1
+
+*ABRACON*
+
+**Why:** The 48 kHz MCLK family.
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| tme | stocked | 10000 | — | — | — | [ASV24.576MHZEJT-0](https://www.tme.eu/en/details/asv24.576mhzejt-0/) |
+| mouser | stocked | 4682 | 2.00 EUR | 84 d | — | [815-ASV-24.576-EJ-T](https://cz.mouser.com/en/ProductDetail/ABRACON/ASV-24.576MHZ-EJ-T?qs=GgB7MJ%2FTIsRYewXBpNiXkA%3D%3D) |
+| digikey | stocked | 4111 | 2.00 EUR | 84 d | Active | [535-9318-1-ND](https://www.digikey.nl/en/products/detail/abracon-llc/ASV-24-576MHZ-EJ-T/675513) |
+| farnell | stocked | 1485 | 47.67 CZK | 92 d | STOCKED | [1611834](https://cz.farnell.com/abracon/asv-24-576mhz-ej-t/dp/1611834) |
+
+## 7 — `SN74LVC1G3157DCKR` × 2
+
+*Texas Instruments*
+
+**Why:** Selects between the two oscillators. Vendored in `hardware/elec/src/parts/` and instantiated by nothing yet — so this is also the part that lets the mux path be tried before it is committed to copper.
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| digikey | stocked | 878421 | 0.22 EUR | 182 d | Active | [296-14909-1-ND](https://www.digikey.nl/en/products/detail/texas-instruments/SN74LVC1G3157DCKR/562895) |
+| mouser | stocked | 433563 | 0.21 EUR | 182 d | — | [595-SN74LVC1G3157DCK](https://cz.mouser.com/en/ProductDetail/Texas-Instruments/SN74LVC1G3157DCKR?qs=PVVDbbWpW3J21wbz0QWbxg%3D%3D) |
+| farnell | ⚠ **MPN differs:** `FSA3157P6X` | 30585 | — | 358 d | NO_LONGER_MANUFACTURED | [1564487](https://cz.farnell.com/onsemi/fsa3157p6x/dp/1564487) |
+| tme | carried, 0 in stock | 0 | 0.20 EUR | — | — | [SN74LVC1G3157DCKR](https://www.tme.eu/en/details/sn74lvc1g3157dckr/) |
+
+## 8 — `FH12-24S-0.5SH(55)` × 2
+
+*Hirose*
+
+**Why:** The e-ink panel's 24-pin 0.5 mm FPC connector. `dap/eink-ssd1677` is written and has never driven a physical panel; this is the half of that link a distributor sells.
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| digikey | stocked | 13644 | 2.14 EUR | 112 d | Active | [HFJ124CT-ND](https://www.digikey.nl/en/products/detail/hirose-electric-co-ltd/FH12-24S-0-5SH-55/1110322) |
+| mouser | stocked | 5591 | 2.14 EUR | 41 d | — | [798-FH12-24S-0.5SH55](https://cz.mouser.com/en/ProductDetail/Hirose-Connector/FH12-24S-0.5SH55?qs=Ux3WWAnHpjDGmuhYLgxkoQ%3D%3D) |
+| tme | stocked | 2236 | 1.11 EUR | — | — | [FH12-24S-0.5SH-55](https://www.tme.eu/en/details/fh12-24s-0.5sh-55/) |
+| farnell | stocked | 1160 | — | 93 d | STOCKED | [1324552](https://cz.farnell.com/hirose-hrs/fh12-24s-0-5sh-55/dp/1324552) |
+| tme | carried, 0 in stock | 0 | — | — | — | [FH12-24S-0.5SH55](https://www.tme.eu/en/details/fh12-24s-0.5sh55/) |
+
+## 9 — `AKY-LP623255` × 1
+
+*AKYGA BATTERY*
+
+**Why:** The cell the spec picks, for power-path work. TME only, of the four.
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| tme | ⚠ **MPN differs:** `AKY0646` | 1174 | 4.67 EUR | — | — | [AKY-LP623255](https://www.tme.eu/en/details/aky-lp623255/) |
+
+## Looked for, and not listed
+
+Kept rather than deleted: *we checked and it is not sold* is the useful half of the answer, and the next person to want one of these should not have to spend the API calls again.
+
+| candidate | what happened |
+|---|---|
+| `CDB43131` | Cirrus' own CS43131 evaluation board. **Not carried by any of the four.** The DAC die is listed above instead, to be hand-soldered to a QFN-40 breakout. |
+| `GDEM0397T81P` | The e-ink panel the V1 BOM bills. **Not carried by any of the four** — Good Display sells it direct. The FPC connector for it is listed above, which is the half a distributor does sell. |
+| `NUCLEO-H743ZI2` | The H743 eval board. Carried, but **0 in stock at all three** that list it — and the MCU decision went to the H7A3 anyway. |
+| `X-NUCLEO-SD01` | ST's own microSD expansion. Not carried by any of the four; `MIKROE-924` is listed instead. |
+| `BQ25895EVM` | Charger evaluation board for V1's PMIC. Digi-Key only, 8 in stock, and V2 names no PMIC requirement — left out rather than bought on a guess. |
+| `STLINK-V3SET` | The fuller probe kit, well stocked at three vendors. Left out only because `STLINK-V3MINIE` does the same job here for less; swap if you want the adapters. |
+

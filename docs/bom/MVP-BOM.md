@@ -1,0 +1,130 @@
+# MVP BOM — the board itself
+
+Verified **2026-12-06** against every distributor API this repo has credentials for. Produced by `tools/bom-verify.py`, which ships with the Farnell distributor work and is not on `main` yet — until it is, this file is the record of that run. Command: `tools/bom-verify.py mvp`.
+
+⚠ **MPN differs** means the vendor answered this query with a different part number. Sometimes that is the vendor's own spelling of the same product; sometimes it is a SUBSTITUTE. Farnell answers `SN74LVC1G3157DCKR` with `FSA3157P6X` — 30,585 in stock and `NO_LONGER_MANUFACTURED` — which without this flag would read as the TI part being well stocked there. Every one of these needs an eye before it is ordered; none of them is automatically wrong.
+
+Every product link below was fetched on 2026-12-06: **6** returned HTTP 206, **17** returned HTTP 403. **403** is the healthy answer from a distributor that declines to render for a non-browser — Digi-Key, TME and Farnell all do — and **206** is Mouser serving the ranged request. Only **404** means the link is wrong, and those are marked in the table.
+
+This checks the URL *shape*, not the product: a deliberately invalid Farnell sku also answers 403, because the bot wall replies before the router. That a part exists is established by the API response that produced the row, not by the link.
+
+`factory lead` is the vendor's manufacturing lead time, NOT a delivery estimate. It is routinely in the hundreds of days beside a healthy stock figure, and means what happens after the shelf empties.
+
+Stock figures are the vendor's own and go stale fastest of anything here — treat them as *was true on the date above*, not as a promise. Prices are qty-1 and carry their currency; they are **not** totalled across currencies, because Farnell's Czech storefront bills in CZK and a single number over mixed currencies is wrong by the exchange rate.
+
+| vendor | ships from | EU? |
+|---|---|---|
+| Transfer Multisort Elektronik | PL | yes |
+| Mouser Electronics | DE | yes |
+| Digi-Key | NL | yes |
+| Farnell (element14) | GB | **import** |
+
+**7 line(s): 6 stocked, 1 carried but at zero, 0 found at no vendor.**
+
+## Read this before ordering: the MCU is the firmware's, not the schematic's
+
+`hardware/elec` bills an **STM32H743ZIT6**. `dap/board-h7a3` builds `embassy-stm32` for **stm32h7a3zi**, and `memory.x` describes the H7A3's memory map. Both are LQFP-144 `ZI` parts and largely pin-compatible, which is exactly why nothing caught the divergence; the clock tree, peripheral set and RAM layout differ.
+
+This BOM bills the **H7A3**, which is also the part `dap/hw-spec`'s V2 requirement picks. Buying against it implies a schematic change — `hardware/elec/design/mcu.py` still names the H743, and that module's 114-entry pin map was authored and cross-checked against the H743's datasheet. Re-verify it before the board is fabricated: a pin map that is right for the wrong part is the most expensive kind of correct.
+
+One concrete consequence either way: `memory.x` declares `RAM : LENGTH = 1024K`. That is the H7A3's AXI SRAM. An H743ZI has **512 KB** there, so on the schematic's part the linker hands out twice the RAM that exists and the failure is a runtime fault, not a link error.
+
+
+## dac — `CS43131-CNZ`
+
+*Cirrus Logic*
+
+**Requirement:** stereo DAC + headphone amp, I2S slave, both MCLK families, >=120 dB(A) DR
+
+Datasheet: <https://statics.cirrus.com/pubs/proDatasheet/CS43131_DS1155F2.pdf>
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| digikey | stocked | 331 | 16.44 EUR | 140 d | Active | [598-2473-ND](https://www.digikey.nl/en/products/detail/cirrus-logic-inc/CS43131-CNZ/7388594) |
+| mouser | carried, 0 in stock | 0 | — | — | — | [777-CS43131-CNZ](https://cz.mouser.com/en/ProductDetail/Cirrus-Logic/CS43131-CNZ?qs=%252BEew9%252B0nqrDUhBYVE1mW3Q%3D%3D) |
+
+## mclk-osc-44k1 — `ASV-22.5792MHZ-LR-T`
+
+*ABRACON*
+
+**Requirement:** 22.5792 MHz fixed oscillator, operating range covering 3.3 V, low phase noise, SMD
+
+Datasheet: <https://abracon.com/Oscillators/ASV.pdf>
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| tme | stocked | 17000 | — | — | — | [ASV22.5792MHZLRT-0](https://www.tme.eu/en/details/asv22.5792mhzlrt-0/) |
+| digikey | stocked | 1319 | 2.11 EUR | 84 d | Active | [535-ASV-22.5792MHZ-LR-TCT-ND](https://www.digikey.nl/en/products/detail/abracon-llc/ASV-22-5792MHZ-LR-T/15995980) |
+| farnell | carried, 0 in stock | 0 | — | 92 d | STOCKED | [3820551](https://cz.farnell.com/abracon/asv-22-5792mhz-lr-t/dp/3820551) |
+| mouser | carried, 0 in stock | 0 | 2.06 EUR | 84 d | — | [815-ASV225792MHZLRT](https://cz.mouser.com/en/ProductDetail/ABRACON/ASV-22.5792MHZ-LR-T?qs=fnpEE5GccuOy%2FTECAxvETg%3D%3D) |
+
+## mclk-osc-48k — `ASV-24.576MHZ-EJ-T`
+
+*ABRACON*
+
+**Requirement:** 24.576 MHz fixed oscillator, operating range covering 3.3 V, low phase noise, SMD
+
+Datasheet: <https://abracon.com/Oscillators/ASV.pdf>
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| tme | stocked | 10000 | — | — | — | [ASV24.576MHZEJT-0](https://www.tme.eu/en/details/asv24.576mhzejt-0/) |
+| mouser | stocked | 4682 | 2.00 EUR | 84 d | — | [815-ASV-24.576-EJ-T](https://cz.mouser.com/en/ProductDetail/ABRACON/ASV-24.576MHZ-EJ-T?qs=GgB7MJ%2FTIsRYewXBpNiXkA%3D%3D) |
+| digikey | stocked | 4111 | 2.00 EUR | 84 d | Active | [535-9318-1-ND](https://www.digikey.nl/en/products/detail/abracon-llc/ASV-24-576MHZ-EJ-T/675513) |
+| farnell | stocked | 1485 | 47.67 CZK | 92 d | STOCKED | [1611834](https://cz.farnell.com/abracon/asv-24-576mhz-ej-t/dp/1611834) |
+
+## mclk-mux — `SN74LVC1G3157DCKR`
+
+*TEXAS INSTRUMENTS*
+
+**Requirement:** 2:1 clock mux, break-before-make, <=50 MHz, single digital select
+
+Datasheet: <https://www.ti.com/lit/ds/symlink/sn74lvc1g3157.pdf?ts=1728540283477&ref_url=https%253A%252F%252Fwww.ti.com%252Fproduct%252FSN74LVC1G3157>
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| digikey | stocked | 878421 | 0.22 EUR | 182 d | Active | [296-14909-1-ND](https://www.digikey.nl/en/products/detail/texas-instruments/SN74LVC1G3157DCKR/562895) |
+| mouser | stocked | 433563 | 0.21 EUR | 182 d | — | [595-SN74LVC1G3157DCK](https://cz.mouser.com/en/ProductDetail/Texas-Instruments/SN74LVC1G3157DCKR?qs=PVVDbbWpW3J21wbz0QWbxg%3D%3D) |
+| farnell | ⚠ **MPN differs:** `FSA3157P6X` | 30585 | — | 358 d | NO_LONGER_MANUFACTURED | [1564487](https://cz.farnell.com/onsemi/fsa3157p6x/dp/1564487) |
+| tme | carried, 0 in stock | 0 | 0.20 EUR | — | — | [SN74LVC1G3157DCKR](https://www.tme.eu/en/details/sn74lvc1g3157dckr/) |
+
+## mcu — `STM32H7A3ZIT6`
+
+*STMicroelectronics*
+
+**Requirement:** Cortex-M7 >=250 MHz, >=1 MB contiguous DMA-capable SRAM, SAI, SDMMC, 2 MB flash
+
+**Why this part:** 1.4 MB SRAM total, 280 MHz, no external RAM needed
+
+Datasheet: <https://www.st.com/resource/en/datasheet/stm32h7a3zi.pdf>
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| digikey | carried, 0 in stock | 0 | 16.18 EUR | 364 d | Active | [497-STM32H7A3ZIT6-ND](https://www.digikey.nl/en/products/detail/stmicroelectronics/STM32H7A3ZIT6/11502699) |
+| farnell | carried, 0 in stock | 0 | 335.62 CZK | 372 d | STOCKED | [3297728](https://cz.farnell.com/stmicroelectronics/stm32h7a3zit6/dp/3297728) |
+| mouser | carried, 0 in stock | 0 | 13.52 EUR | 364 d | — | [511-STM32H7A3ZIT6](https://cz.mouser.com/en/ProductDetail/STMicroelectronics/STM32H7A3ZIT6?qs=xZ%2FP%252Ba9zWqZE%252B9TFQxqASA%3D%3D) |
+| tme | carried, 0 in stock | 0 | 13.11 EUR | — | — | [STM32H7A3ZIT6](https://www.tme.eu/en/details/stm32h7a3zit6/) |
+
+## microsd — `MEM2080-00-128-00-A`
+
+*GCT*
+
+Datasheet: <https://gct.co/files/specs/mem2080-spec.pdf>
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| mouser | stocked | 13913 | 1.39 EUR | 49 d | — | [640-MEM2080-0012800A](https://cz.mouser.com/en/ProductDetail/GCT/MEM2080-00-128-00-A?qs=vvQtp7zwQdPJXzpf1SnYug%3D%3D) |
+| tme | stocked | 4540 | 1.28 EUR | — | — | [MEM2080-00-128-00A](https://www.tme.eu/en/details/mem2080-00-128-00a/) |
+| digikey | stocked | 2989 | 1.45 EUR | 49 d | Active | [2073-MEM2080-00-128-00-ACT-ND](https://www.digikey.nl/en/products/detail/gct/MEM2080-00-128-00-A/16681105) |
+| farnell | stocked | 1763 | 36.97 CZK | 43 d | STOCKED | [4058510](https://cz.farnell.com/gct/mem2080-00-128-00-a/dp/4058510) |
+
+## battery — `AKY-LP623255`
+
+*AKYGA BATTERY*
+
+Datasheet: <https://www.tme.eu/Document/e47080e29ae26da2feed951f4827cf75/AKY0646.pdf>
+
+| vendor | state | stock | qty-1 | factory lead | lifecycle | link |
+|---|---|---:|---:|---:|---|---|
+| tme | ⚠ **MPN differs:** `AKY0646` | 1174 | 4.67 EUR | — | — | [AKY-LP623255](https://www.tme.eu/en/details/aky-lp623255/) |
+
