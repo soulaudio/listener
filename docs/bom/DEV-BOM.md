@@ -10,7 +10,7 @@ Status alone is not the test — a **403** is the healthy answer from a distribu
 
 **≈ EUR** converts the qty-1 price at the European Central Bank's daily reference rate for **2026-12-04** (1 EUR = 24.398 CZK, 0.83413 GBP). It is an indication for comparing offers, not a quote — the rate moves daily, and what a distributor actually charges depends on its own rate, VAT and shipping. The original column is the figure the vendor published; the converted one is arithmetic this document did, and is shown separately so the two are never confused.
 
-`factory lead` is the vendor's manufacturing lead time, NOT a delivery estimate. It is routinely in the hundreds of days beside a healthy stock figure, and means what happens after the shelf empties.
+**min order** is the figure to read before the stock column. A line with 3000 in stock and a minimum order of 3000 is a full reel, not three thousand chances to buy one — and its qty-1 price is blank because there is no such price. Bolded at 100 and above. `supplied as` is the vendor's own wording for the same thing and is localised; the number is the part a check can rely on.
 
 Stock figures are the vendor's own and go stale fastest of anything here — treat them as *was true on the date above*, not as a promise. Prices are qty-1 and carry their currency; totals are deliberately not given, because they would mix currencies and VAT treatments.
 
@@ -36,11 +36,11 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 
 **Why:** The whole point of this list. Carries the STM32H7A3ZI itself — the exact MCU the firmware is already built for (`embassy-stm32` feature `stm32h7a3zi`), so `cargo run -p board-h7a3` has somewhere to run today rather than after a board spin. On-board ST-LINK/V3E means no separate probe to start, and the ZI package brings out SAI, SDMMC1, QUADSPI and FMC on the Zio headers.
 
-| vendor | state | stock | qty-1 | ≈ EUR | factory lead | lifecycle | link |
-|---|---|---:|---:|---:|---:|---|---|
-| mouser | stocked | 300 | 36.02 EUR | 36.02 | 364 d | — | [511-NUCLEO-H7A3ZI-Q](https://cz.mouser.com/en/ProductDetail/STMicroelectronics/NUCLEO-H7A3ZI-Q?qs=%252B6g0mu59x7KVL6wn5Db4%252Bg%3D%3D) |
-| farnell | stocked | 286 | 841.47 CZK | 34.49 | 178 d | STOCKED | [3297729](https://cz.farnell.com/stmicroelectronics/nucleo-h7a3zi-q/nucleo-144-board-cortex-m7/dp/3297729) |
-| digikey | stocked | 235 | 36.34 EUR | 36.34 | 693 d | Active | [497-NUCLEO-H7A3ZI-Q-ND](https://www.digikey.nl/en/products/detail/stmicroelectronics/NUCLEO-H7A3ZI-Q/11482046) |
+| vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
+|---|---|---:|---:|---:|---:|---|---|---|
+| mouser | stocked | 300 | 1 | 36.02 EUR | 36.02 | — | — | [511-NUCLEO-H7A3ZI-Q](https://cz.mouser.com/en/ProductDetail/STMicroelectronics/NUCLEO-H7A3ZI-Q?qs=%252B6g0mu59x7KVL6wn5Db4%252Bg%3D%3D) |
+| farnell | stocked | 286 | 1 | 841.47 CZK | 34.49 | KAŽDÝ | STOCKED | [3297729](https://cz.farnell.com/stmicroelectronics/nucleo-h7a3zi-q/nucleo-144-board-cortex-m7/dp/3297729) |
+| digikey | stocked | 235 | 1 | 36.34 EUR | 36.34 | — | Active | [497-NUCLEO-H7A3ZI-Q-ND](https://www.digikey.nl/en/products/detail/stmicroelectronics/NUCLEO-H7A3ZI-Q/11482046) |
 
 ## 2 — `STLINK-V3MINIE` × 1
 
@@ -48,12 +48,12 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 
 **Why:** For the real board, which has SWD pads and no on-board probe. Also the thing to reach for when the NUCLEO's ST-LINK is busy being a VCP. `.cargo/config.toml` already runs `probe-rs run --chip STM32H7A3ZITxQ`.
 
-| vendor | state | stock | qty-1 | ≈ EUR | factory lead | lifecycle | link |
-|---|---|---:|---:|---:|---:|---|---|
-| mouser | stocked | 1784 | 22.65 EUR | 22.65 | 364 d | — | [511-STLINK-V3MINIE](https://cz.mouser.com/en/ProductDetail/STMicroelectronics/STLINK-V3MINIE?qs=MyNHzdoqoQKcLQe5Jawcgw%3D%3D) |
-| farnell | stocked | 645 | 606.54 CZK | 24.86 | 328 d | STOCKED | [3953430](https://cz.farnell.com/stmicroelectronics/stlink-v3minie/debugger-prog-probe-32bit-arm/dp/3953430) |
-| digikey | carried, 0 in stock | 0 | 22.65 EUR | 22.65 | 693 d | Active | [497-STLINK-V3MINIE-ND](https://www.digikey.nl/en/products/detail/stmicroelectronics/STLINK-V3MINIE/16284301) |
-| tme | carried, 0 in stock | 0 | 25.90 EUR | 25.90 | — | — | [STLINK-V3MINIE](https://www.tme.eu/en/details/stlink-v3minie/) |
+| vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
+|---|---|---:|---:|---:|---:|---|---|---|
+| mouser | stocked | 1783 | 1 | 22.65 EUR | 22.65 | — | — | [511-STLINK-V3MINIE](https://cz.mouser.com/en/ProductDetail/STMicroelectronics/STLINK-V3MINIE?qs=MyNHzdoqoQKcLQe5Jawcgw%3D%3D) |
+| farnell | stocked | 645 | 1 | 606.54 CZK | 24.86 | KAŽDÝ | STOCKED | [3953430](https://cz.farnell.com/stmicroelectronics/stlink-v3minie/debugger-prog-probe-32bit-arm/dp/3953430) |
+| digikey | carried, 0 in stock | 0 | 1 | 22.65 EUR | 22.65 | — | Active | [497-STLINK-V3MINIE-ND](https://www.digikey.nl/en/products/detail/stmicroelectronics/STLINK-V3MINIE/16284301) |
+| tme | carried, 0 in stock | 0 | 1 | 25.90 EUR | 25.90 | — | — | [STLINK-V3MINIE](https://www.tme.eu/en/details/stlink-v3minie/) |
 
 ## 3 — `MIKROE-924` × 1
 
@@ -63,11 +63,11 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 
 > **Not on Farnell, and no equivalent there.** Farnell carries MikroElektronika click boards but not this one; a catalogue search returned development boards, not microSD breakouts. Buy from Mouser (69) or Digi-Key (32).
 
-| vendor | state | stock | qty-1 | ≈ EUR | factory lead | lifecycle | link |
-|---|---|---:|---:|---:|---:|---|---|
-| mouser | stocked | 69 | 16.87 EUR | 16.87 | 28 d | — | [932-MIKROE-924](https://cz.mouser.com/en/ProductDetail/Mikroe/MIKROE-924?qs=0mHCQrogWRKzQFR3rVQlfg%3D%3D) |
-| digikey | stocked | 32 | 16.87 EUR | 16.87 | 28 d | Active | [1471-1303-ND](https://www.digikey.nl/en/products/detail/mikroelektronika/MIKROE-924/4495667) |
-| tme | stocked | 1 | 18.89 EUR | 18.89 | — | — | [MIKROE-924](https://www.tme.eu/en/details/mikroe-924/) |
+| vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
+|---|---|---:|---:|---:|---:|---|---|---|
+| mouser | stocked | 69 | 1 | 16.87 EUR | 16.87 | — | — | [932-MIKROE-924](https://cz.mouser.com/en/ProductDetail/Mikroe/MIKROE-924?qs=0mHCQrogWRKzQFR3rVQlfg%3D%3D) |
+| digikey | stocked | 32 | 1 | 16.87 EUR | 16.87 | — | Active | [1471-1303-ND](https://www.digikey.nl/en/products/detail/mikroelektronika/MIKROE-924/4495667) |
+| tme | stocked | 1 | 1 | 18.89 EUR | 18.89 | — | — | [MIKROE-924](https://www.tme.eu/en/details/mikroe-924/) |
 
 ## 4 — `SDCIT2/8GB` × 2
 
@@ -77,11 +77,11 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 
 > **Not on Farnell — and the class is not either.** Farnell stocks consumer microSD (`SDSQXCG-032G-GN6MA`, 3154; `INMSDH32G10-90U1`, 6331) but nothing industrial. That difference is the reason this line exists, so a consumer card is not a substitute: see the note above about power-cuts mid-write. Digi-Key (1167) or TME (134).
 
-| vendor | state | stock | qty-1 | ≈ EUR | factory lead | lifecycle | link |
-|---|---|---:|---:|---:|---:|---|---|
-| digikey | stocked | 1167 | 72.81 EUR | 72.81 | 42 d | Active | [6318-SDCIT2/8GB-ND](https://www.digikey.nl/en/products/detail/kingston-technology/SDCIT2-8GB/28521680) |
-| tme | stocked | 134 | 81.47 EUR | 81.47 | — | — | [SDCIT2/8GB](https://www.tme.eu/en/details/sdcit2/8gb/) |
-| mouser | carried, 0 in stock | 0 | 79.25 EUR | 79.25 | 365 d | New Product | [524-SDCIT2/8GBS](https://cz.mouser.com/en/ProductDetail/Kingston/SDCIT2-8GB?qs=4ASt3YYao0UAxZMw2iCW2Q%3D%3D) |
+| vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
+|---|---|---:|---:|---:|---:|---|---|---|
+| digikey | stocked | 1167 | 1 | 72.81 EUR | 72.81 | — | Active | [6318-SDCIT2/8GB-ND](https://www.digikey.nl/en/products/detail/kingston-technology/SDCIT2-8GB/28521680) |
+| tme | stocked | 134 | 1 | 81.47 EUR | 81.47 | — | — | [SDCIT2/8GB](https://www.tme.eu/en/details/sdcit2/8gb/) |
+| mouser | carried, 0 in stock | 0 | 1 | 79.25 EUR | 79.25 | — | New Product | [524-SDCIT2/8GBS](https://cz.mouser.com/en/ProductDetail/Kingston/SDCIT2-8GB?qs=4ASt3YYao0UAxZMw2iCW2Q%3D%3D) |
 
 ## 5 — `PA0071` × 2
 
@@ -91,10 +91,10 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 
 > **Not on Farnell.** Farnell does carry Chip Quik adapters — `PA0001C`, SOIC-8 — but no QFN-40 part in any search tried. Digi-Key (25).
 
-| vendor | state | stock | qty-1 | ≈ EUR | factory lead | lifecycle | link |
-|---|---|---:|---:|---:|---:|---|---|
-| digikey | stocked | 25 | 9.31 EUR | 9.31 | 28 d | Active | [PA0071-ND](https://www.digikey.nl/en/products/detail/chip-quik-inc/PA0071/5014784) |
-| mouser | ⚠ **MPN differs:** `PA-007-1` | 0 | — | — | 126 d | — | [737-PA-007-1](https://cz.mouser.com/en/ProductDetail/Adam-Tech/PA-007-1?qs=HoCaDK9Nz5fFRkO5MYIoXQ%3D%3D) |
+| vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
+|---|---|---:|---:|---:|---:|---|---|---|
+| digikey | stocked | 25 | 1 | 9.31 EUR | 9.31 | — | Active | [PA0071-ND](https://www.digikey.nl/en/products/detail/chip-quik-inc/PA0071/5014784) |
+| mouser | ⚠ **MPN differs:** `PA-007-1` | 0 | **100** | — | — | — | — | [737-PA-007-1](https://cz.mouser.com/en/ProductDetail/Adam-Tech/PA-007-1?qs=HoCaDK9Nz5fFRkO5MYIoXQ%3D%3D) |
 
 ## 6 — `CS43131-CNZ` × 2
 
@@ -108,10 +108,10 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 |---|---|---|---:|---:|---:|---|
 | `CS43198-CNZ` | Alternate | mouser | 450 | 16.15 EUR | 16.15 | **no** |
 
-| vendor | state | stock | qty-1 | ≈ EUR | factory lead | lifecycle | link |
-|---|---|---:|---:|---:|---:|---|---|
-| digikey | stocked | 331 | 16.44 EUR | 16.44 | 140 d | Active | [598-2473-ND](https://www.digikey.nl/en/products/detail/cirrus-logic-inc/CS43131-CNZ/7388594) |
-| mouser | carried, 0 in stock | 0 | — | — | — | — | [777-CS43131-CNZ](https://cz.mouser.com/en/ProductDetail/Cirrus-Logic/CS43131-CNZ?qs=%252BEew9%252B0nqrDUhBYVE1mW3Q%3D%3D) |
+| vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
+|---|---|---:|---:|---:|---:|---|---|---|
+| digikey | stocked | 331 | 1 | 16.44 EUR | 16.44 | — | Active | [598-2473-ND](https://www.digikey.nl/en/products/detail/cirrus-logic-inc/CS43131-CNZ/7388594) |
+| mouser | carried, 0 in stock | 0 | **490** | — | — | — | — | [777-CS43131-CNZ](https://cz.mouser.com/en/ProductDetail/Cirrus-Logic/CS43131-CNZ?qs=%252BEew9%252B0nqrDUhBYVE1mW3Q%3D%3D) |
 
 ## 7 — `ASV-22.5792MHZ-LR-T` × 1
 
@@ -127,12 +127,12 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 | `CCHD-957-25-22.5792` | Evaluating | digikey | 67 | 29.24 EUR | 29.24 | **no** |
 | `KC2016Z22.5792C1KX00` | Evaluating | digikey | 1801 | 1.09 EUR | 1.09 | **no** |
 
-| vendor | state | stock | qty-1 | ≈ EUR | factory lead | lifecycle | link |
-|---|---|---:|---:|---:|---:|---|---|
-| tme | stocked | 17000 | — | — | — | — | [ASV22.5792MHZLRT-0](https://www.tme.eu/en/details/asv22.5792mhzlrt-0/) |
-| digikey | stocked | 1319 | 2.11 EUR | 2.11 | 84 d | Active | [535-ASV-22.5792MHZ-LR-TCT-ND](https://www.digikey.nl/en/products/detail/abracon-llc/ASV-22-5792MHZ-LR-T/15995980) |
-| farnell | carried, 0 in stock | 0 | — | — | 92 d | STOCKED | [3820551](https://cz.farnell.com/abracon/asv-22-5792mhz-lr-t/oscillator-22-5792mhz-7mmx5-08mm/dp/3820551) |
-| mouser | carried, 0 in stock | 0 | 2.06 EUR | 2.06 | 84 d | — | [815-ASV225792MHZLRT](https://cz.mouser.com/en/ProductDetail/ABRACON/ASV-22.5792MHZ-LR-T?qs=fnpEE5GccuOy%2FTECAxvETg%3D%3D) |
+| vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
+|---|---|---:|---:|---:|---:|---|---|---|
+| tme | stocked | 17000 | **1000** | — | — | — | — | [ASV22.5792MHZLRT-0](https://www.tme.eu/en/details/asv22.5792mhzlrt-0/) |
+| digikey | stocked | 1319 | 1 | 2.11 EUR | 2.11 | — | Active | [535-ASV-22.5792MHZ-LR-TCT-ND](https://www.digikey.nl/en/products/detail/abracon-llc/ASV-22-5792MHZ-LR-T/15995980) |
+| farnell | carried, 0 in stock | 0 | **1000** | — | — | KAŽDÝ (DODÁVÁNO JAKO CELÁ CÍVKA) | STOCKED | [3820551](https://cz.farnell.com/abracon/asv-22-5792mhz-lr-t/oscillator-22-5792mhz-7mmx5-08mm/dp/3820551) |
+| mouser | carried, 0 in stock | 0 | 1 | 2.06 EUR | 2.06 | — | — | [815-ASV225792MHZLRT](https://cz.mouser.com/en/ProductDetail/ABRACON/ASV-22.5792MHZ-LR-T?qs=fnpEE5GccuOy%2FTECAxvETg%3D%3D) |
 
 ## 8 — `ASV-24.576MHZ-EJ-T` × 1
 
@@ -147,12 +147,12 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 | `NSC5083D-24.576M` | Alternate | digikey | 2850 | 2.61 EUR | 2.61 | **no** |
 | `KC2016Z24.5760C1KX00` | Evaluating | digikey | 1042 | 1.10 EUR | 1.10 | **no** |
 
-| vendor | state | stock | qty-1 | ≈ EUR | factory lead | lifecycle | link |
-|---|---|---:|---:|---:|---:|---|---|
-| tme | stocked | 10000 | — | — | — | — | [ASV24.576MHZEJT-0](https://www.tme.eu/en/details/asv24.576mhzejt-0/) |
-| mouser | stocked | 4682 | 2.00 EUR | 2.00 | 84 d | — | [815-ASV-24.576-EJ-T](https://cz.mouser.com/en/ProductDetail/ABRACON/ASV-24.576MHZ-EJ-T?qs=GgB7MJ%2FTIsRYewXBpNiXkA%3D%3D) |
-| digikey | stocked | 4111 | 2.00 EUR | 2.00 | 84 d | Active | [535-9318-1-ND](https://www.digikey.nl/en/products/detail/abracon-llc/ASV-24-576MHZ-EJ-T/675513) |
-| farnell | stocked | 1485 | 47.67 CZK | 1.95 | 92 d | STOCKED | [1611834](https://cz.farnell.com/abracon/asv-24-576mhz-ej-t/osc-24-576m-15pf-cl-7x5-08mm-smt/dp/1611834) |
+| vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
+|---|---|---:|---:|---:|---:|---|---|---|
+| tme | stocked | 10000 | **1000** | — | — | — | — | [ASV24.576MHZEJT-0](https://www.tme.eu/en/details/asv24.576mhzejt-0/) |
+| mouser | stocked | 4682 | 1 | 2.00 EUR | 2.00 | — | — | [815-ASV-24.576-EJ-T](https://cz.mouser.com/en/ProductDetail/ABRACON/ASV-24.576MHZ-EJ-T?qs=GgB7MJ%2FTIsRYewXBpNiXkA%3D%3D) |
+| digikey | stocked | 4111 | 1 | 2.00 EUR | 2.00 | — | Active | [535-9318-1-ND](https://www.digikey.nl/en/products/detail/abracon-llc/ASV-24-576MHZ-EJ-T/675513) |
+| farnell | stocked | 1485 | 1 | 47.67 CZK | 1.95 | KAŽDÝ (DODÁVÁNO NA STŘÍHANÉ PÁSCE) | STOCKED | [1611834](https://cz.farnell.com/abracon/asv-24-576mhz-ej-t/osc-24-576m-15pf-cl-7x5-08mm-smt/dp/1611834) |
 
 ## 9 — `SN74LVC1G3157DCKR` × 2
 
@@ -166,12 +166,12 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 |---|---|---|---:|---:|---:|---|
 | `74LVC1G3157GW` | Alternate | farnell | 112594 | — | — | [112594 in stock](https://cz.farnell.com/nexperia/74lvc1g3157gw-125/ic-2-ch-mux-demux-tssop6/dp/2164883) |
 
-| vendor | state | stock | qty-1 | ≈ EUR | factory lead | lifecycle | link |
-|---|---|---:|---:|---:|---:|---|---|
-| digikey | stocked | 878421 | 0.22 EUR | 0.22 | 182 d | Active | [296-14909-1-ND](https://www.digikey.nl/en/products/detail/texas-instruments/SN74LVC1G3157DCKR/562895) |
-| mouser | stocked | 433563 | 0.21 EUR | 0.21 | 182 d | — | [595-SN74LVC1G3157DCK](https://cz.mouser.com/en/ProductDetail/Texas-Instruments/SN74LVC1G3157DCKR?qs=PVVDbbWpW3J21wbz0QWbxg%3D%3D) |
-| farnell | ⚠ **MPN differs:** `FSA3157P6X` | 30585 | — | — | 358 d | NO_LONGER_MANUFACTURED | [1564487](https://cz.farnell.com/onsemi/fsa3157p6x/ic-switch-analog-spdt-sc70-6/dp/1564487) |
-| tme | carried, 0 in stock | 0 | 0.20 EUR | 0.20 | — | — | [SN74LVC1G3157DCKR](https://www.tme.eu/en/details/sn74lvc1g3157dckr/) |
+| vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
+|---|---|---:|---:|---:|---:|---|---|---|
+| digikey | stocked | 878421 | 1 | 0.22 EUR | 0.22 | — | Active | [296-14909-1-ND](https://www.digikey.nl/en/products/detail/texas-instruments/SN74LVC1G3157DCKR/562895) |
+| mouser | stocked | 433563 | 1 | 0.21 EUR | 0.21 | — | — | [595-SN74LVC1G3157DCK](https://cz.mouser.com/en/ProductDetail/Texas-Instruments/SN74LVC1G3157DCKR?qs=PVVDbbWpW3J21wbz0QWbxg%3D%3D) |
+| farnell | ⚠ **MPN differs:** `FSA3157P6X` | 30585 | 5 | — | — | KAŽDÝ (DODÁVÁNO NA STŘÍHANÉ PÁSCE) | NO_LONGER_MANUFACTURED | [1564487](https://cz.farnell.com/onsemi/fsa3157p6x/ic-switch-analog-spdt-sc70-6/dp/1564487) |
+| tme | carried, 0 in stock | 0 | 1 | 0.20 EUR | 0.20 | — | — | [SN74LVC1G3157DCKR](https://www.tme.eu/en/details/sn74lvc1g3157dckr/) |
 
 ## 10 — `FH12-24S-0.5SH(55)` × 2
 
@@ -179,13 +179,13 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 
 **Why:** The e-ink panel's 24-pin 0.5 mm FPC connector. `dap/eink-ssd1677` is written and has never driven a physical panel; this is the half of that link a distributor sells.
 
-| vendor | state | stock | qty-1 | ≈ EUR | factory lead | lifecycle | link |
-|---|---|---:|---:|---:|---:|---|---|
-| digikey | stocked | 13644 | 2.14 EUR | 2.14 | 112 d | Active | [HFJ124CT-ND](https://www.digikey.nl/en/products/detail/hirose-electric-co-ltd/FH12-24S-0-5SH-55/1110322) |
-| mouser | stocked | 5591 | 2.14 EUR | 2.14 | 41 d | — | [798-FH12-24S-0.5SH55](https://cz.mouser.com/en/ProductDetail/Hirose-Connector/FH12-24S-0.5SH55?qs=Ux3WWAnHpjDGmuhYLgxkoQ%3D%3D) |
-| tme | stocked | 2236 | 1.11 EUR | 1.11 | — | — | [FH12-24S-0.5SH-55](https://www.tme.eu/en/details/fh12-24s-0.5sh-55/) |
-| farnell | stocked | 1160 | — | — | 93 d | STOCKED | [1324552](https://cz.farnell.com/hirose-hrs/fh12-24s-0-5sh-55/socket-ffc-fpc-zif-0-5mm-24way/dp/1324552) |
-| tme | carried, 0 in stock | 0 | — | — | — | — | [FH12-24S-0.5SH55](https://www.tme.eu/en/details/fh12-24s-0.5sh55/) |
+| vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
+|---|---|---:|---:|---:|---:|---|---|---|
+| digikey | stocked | 13644 | 1 | 2.14 EUR | 2.14 | — | Active | [HFJ124CT-ND](https://www.digikey.nl/en/products/detail/hirose-electric-co-ltd/FH12-24S-0-5SH-55/1110322) |
+| mouser | stocked | 5591 | 1 | 2.14 EUR | 2.14 | — | — | [798-FH12-24S-0.5SH55](https://cz.mouser.com/en/ProductDetail/Hirose-Connector/FH12-24S-0.5SH55?qs=Ux3WWAnHpjDGmuhYLgxkoQ%3D%3D) |
+| tme | stocked | 2236 | 1 | 1.11 EUR | 1.11 | — | — | [FH12-24S-0.5SH-55](https://www.tme.eu/en/details/fh12-24s-0.5sh-55/) |
+| farnell | stocked | 1160 | 10 | — | — | KAŽDÝ (DODÁVÁNO NA STŘÍHANÉ PÁSCE) | STOCKED | [1324552](https://cz.farnell.com/hirose-hrs/fh12-24s-0-5sh-55/socket-ffc-fpc-zif-0-5mm-24way/dp/1324552) |
+| tme | carried, 0 in stock | 0 | 1 | — | — | — | — | [FH12-24S-0.5SH55](https://www.tme.eu/en/details/fh12-24s-0.5sh55/) |
 
 ## 11 — `AKY-LP623255` × 1
 
@@ -199,9 +199,9 @@ This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec �
 |---|---|---|---:|---:|---:|---|
 | `AKY0107` | Alternate | tme | 2637 | 6.80 EUR | 6.80 | **no** |
 
-| vendor | state | stock | qty-1 | ≈ EUR | factory lead | lifecycle | link |
-|---|---|---:|---:|---:|---:|---|---|
-| tme | ⚠ **MPN differs:** `AKY0646` | 1174 | 4.67 EUR | 4.67 | — | — | [AKY-LP623255](https://www.tme.eu/en/details/aky-lp623255/) |
+| vendor | state | stock | min order | qty-1 | ≈ EUR | supplied as | lifecycle | link |
+|---|---|---:|---:|---:|---:|---|---|---|
+| tme | ⚠ **MPN differs:** `AKY0646` | 1174 | 1 | 4.67 EUR | 4.67 | — | — | [AKY-LP623255](https://www.tme.eu/en/details/aky-lp623255/) |
 
 ## Looked for, and not listed
 
