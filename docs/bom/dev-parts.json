@@ -32,28 +32,35 @@
       "qty": 1,
       "mpn": "MIKROE-924",
       "manufacturer": "MikroElektronika",
-      "why": "microSD on a breakout, because NUCLEO-H7A3ZI-Q has no card slot and `dap/storage-fat32` has nothing to read without one. Wires to SDMMC1 on the Zio header."
+      "why": "microSD on a breakout, because NUCLEO-H7A3ZI-Q has no card slot and `dap/storage-fat32` has nothing to read without one. Wires to SDMMC1 on the Zio header.",
+      "alt_search": "microSD card socket breakout board module",
+      "farnell_note": "**Not on Farnell, and no equivalent there.** Farnell carries MikroElektronika click boards but not this one; a catalogue search returned development boards, not microSD breakouts. Buy from Mouser (69) or Digi-Key (32)."
     },
     {
       "ref": "4",
       "qty": 2,
       "mpn": "SDCIT2/8GB",
       "manufacturer": "Kingston",
-      "why": "The card itself. `dap/storage-fat32` has nothing to mount without one, and the breakout above is an empty socket — an omission a reader caught before the first order went out. Industrial pSLC rather than a consumer card on purpose: this is the part that gets power-cut mid-write a thousand times during bring-up, and a consumer card answers that by corrupting quietly. Two, so a suspected bad card can be ruled out in one swap."
+      "why": "The card itself. `dap/storage-fat32` has nothing to mount without one, and the breakout above is an empty socket — an omission a reader caught before the first order went out. Industrial pSLC rather than a consumer card on purpose: this is the part that gets power-cut mid-write a thousand times during bring-up, and a consumer card answers that by corrupting quietly. Two, so a suspected bad card can be ruled out in one swap.",
+      "alt_search": "industrial microSD memory card 8GB",
+      "farnell_note": "**Not on Farnell — and the class is not either.** Farnell stocks consumer microSD (`SDSQXCG-032G-GN6MA`, 3154; `INMSDH32G10-90U1`, 6331) but nothing industrial. That difference is the reason this line exists, so a consumer card is not a substitute: see the note above about power-cuts mid-write. Digi-Key (1167) or TME (134)."
     },
     {
       "ref": "5",
       "qty": 2,
       "mpn": "PA0071",
       "manufacturer": "Proto Advantage",
-      "why": "QFN-40 to DIP-40 adapter, because the CS43131 below is a QFN-40 and the instruction to hand-solder it was previously pointed at nothing. Two, to match the two DAC dice."
+      "why": "QFN-40 to DIP-40 adapter, because the CS43131 below is a QFN-40 and the instruction to hand-solder it was previously pointed at nothing. Two, to match the two DAC dice.",
+      "alt_search": "QFN to DIP SMT adapter breakout",
+      "farnell_note": "**Not on Farnell.** Farnell does carry Chip Quik adapters — `PA0001C`, SOIC-8 — but no QFN-40 part in any search tried. Digi-Key (25)."
     },
     {
       "ref": "6",
       "qty": 2,
       "mpn": "CS43131-CNZ",
       "manufacturer": "Cirrus Logic",
-      "why": "The DAC the V2 spec picks, and the one part of the audio path a NUCLEO cannot stand in for. Two, because the first QFN-40 hand-soldered to a breakout is not usually the one that works. Cirrus' own CDB43131 eval board is carried by none of the four distributors — checked."
+      "why": "The DAC the V2 spec picks, and the one part of the audio path a NUCLEO cannot stand in for. Two, because the first QFN-40 hand-soldered to a breakout is not usually the one that works. Cirrus' own CDB43131 eval board is carried by none of the four distributors — checked.",
+      "alt_search": "audio DAC headphone amplifier I2S 32bit"
     },
     {
       "ref": "7",
@@ -74,21 +81,24 @@
       "qty": 2,
       "mpn": "SN74LVC1G3157DCKR",
       "manufacturer": "Texas Instruments",
-      "why": "Selects between the two oscillators. Vendored in `hardware/elec/src/parts/` and instantiated by nothing yet — so this is also the part that lets the mux path be tried before it is committed to copper."
+      "why": "Selects between the two oscillators. Vendored in `hardware/elec/src/parts/` and instantiated by nothing yet — so this is also the part that lets the mux path be tried before it is committed to copper.",
+      "alt_search": "analog switch SPDT single channel SC70"
     },
     {
       "ref": "10",
       "qty": 2,
       "mpn": "FH12-24S-0.5SH(55)",
       "manufacturer": "Hirose",
-      "why": "The e-ink panel's 24-pin 0.5 mm FPC connector. `dap/eink-ssd1677` is written and has never driven a physical panel; this is the half of that link a distributor sells."
+      "why": "The e-ink panel's 24-pin 0.5 mm FPC connector. `dap/eink-ssd1677` is written and has never driven a physical panel; this is the half of that link a distributor sells.",
+      "alt_search": "FPC FFC ZIF connector 24 way 0.5mm"
     },
     {
       "ref": "11",
       "qty": 1,
       "mpn": "AKY-LP623255",
       "manufacturer": "AKYGA BATTERY",
-      "why": "The cell the spec picks, for power-path work. TME only, of the four."
+      "why": "The cell the spec picks, for power-path work. TME only, of the four.",
+      "alt_search": "lithium polymer rechargeable battery 3.7V 1000mAh"
     }
   ],
   "prologue": [
