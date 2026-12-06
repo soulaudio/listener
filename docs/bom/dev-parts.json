@@ -1,0 +1,112 @@
+{
+  "title": "DEV BOM — what to put on a desk to start",
+  "readme": [
+    "Hand-authored, unlike MVP-BOM.md which is derived from the spec: 'what do",
+    "you need to start' is a judgement no requirement encodes.",
+    "",
+    "Every line was probed against all four distributor APIs before being",
+    "written down, so nothing here is a part number somebody hoped existed.",
+    "Candidates that did NOT survive that are recorded at the bottom of the",
+    "generated file rather than deleted, because 'we looked and it is not",
+    "sold' is the useful half of the answer.",
+    "",
+    "Regenerate: tools/bom-verify.py dev"
+  ],
+  "parts": [
+    {
+      "ref": "1",
+      "qty": 1,
+      "mpn": "NUCLEO-H7A3ZI-Q",
+      "manufacturer": "STMicroelectronics",
+      "why": "The whole point of this list. Carries the STM32H7A3ZI itself — the exact MCU the firmware is already built for (`embassy-stm32` feature `stm32h7a3zi`), so `cargo run -p board-h7a3` has somewhere to run today rather than after a board spin. On-board ST-LINK/V3E means no separate probe to start, and the ZI package brings out SAI, SDMMC1, QUADSPI and FMC on the Zio headers."
+    },
+    {
+      "ref": "2",
+      "qty": 1,
+      "mpn": "STLINK-V3MINIE",
+      "manufacturer": "STMicroelectronics",
+      "why": "For the real board, which has SWD pads and no on-board probe. Also the thing to reach for when the NUCLEO's ST-LINK is busy being a VCP. `.cargo/config.toml` already runs `probe-rs run --chip STM32H7A3ZITxQ`."
+    },
+    {
+      "ref": "3",
+      "qty": 1,
+      "mpn": "MIKROE-924",
+      "manufacturer": "MikroElektronika",
+      "why": "microSD on a breakout, because NUCLEO-H7A3ZI-Q has no card slot and `dap/storage-fat32` has nothing to read without one. Wires to SDMMC1 on the Zio header."
+    },
+    {
+      "ref": "4",
+      "qty": 2,
+      "mpn": "CS43131-CNZ",
+      "manufacturer": "Cirrus Logic",
+      "why": "The DAC the V2 spec picks, and the one part of the audio path a NUCLEO cannot stand in for. Two, because the first QFN-40 hand-soldered to a breakout is not usually the one that works. Cirrus' own CDB43131 eval board is carried by none of the four distributors — checked."
+    },
+    {
+      "ref": "5",
+      "qty": 1,
+      "mpn": "ASV-22.5792MHZ-LR-T",
+      "manufacturer": "ABRACON",
+      "why": "The 44.1 kHz MCLK family. Both oscillators are listed because the dual-oscillator design exists precisely so neither rate is resampled, and proving that needs both present."
+    },
+    {
+      "ref": "6",
+      "qty": 1,
+      "mpn": "ASV-24.576MHZ-EJ-T",
+      "manufacturer": "ABRACON",
+      "why": "The 48 kHz MCLK family."
+    },
+    {
+      "ref": "7",
+      "qty": 2,
+      "mpn": "SN74LVC1G3157DCKR",
+      "manufacturer": "Texas Instruments",
+      "why": "Selects between the two oscillators. Vendored in `hardware/elec/src/parts/` and instantiated by nothing yet — so this is also the part that lets the mux path be tried before it is committed to copper."
+    },
+    {
+      "ref": "8",
+      "qty": 2,
+      "mpn": "FH12-24S-0.5SH(55)",
+      "manufacturer": "Hirose",
+      "why": "The e-ink panel's 24-pin 0.5 mm FPC connector. `dap/eink-ssd1677` is written and has never driven a physical panel; this is the half of that link a distributor sells."
+    },
+    {
+      "ref": "9",
+      "qty": 1,
+      "mpn": "AKY-LP623255",
+      "manufacturer": "AKYGA BATTERY",
+      "why": "The cell the spec picks, for power-path work. TME only, of the four."
+    }
+  ],
+  "prologue": [
+    "Everything below was probed against all four distributor APIs **before** it was written down, so nothing here is a part number somebody hoped existed. What did not survive that is recorded at the bottom rather than deleted.",
+    "",
+    "This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec — see `MVP-BOM.md` for why that is a decision and not a derivation.",
+    ""
+  ],
+  "rejected": [
+    {
+      "mpn": "CDB43131",
+      "why": "Cirrus' own CS43131 evaluation board. **Not carried by any of the four.** The DAC die is listed above instead, to be hand-soldered to a QFN-40 breakout."
+    },
+    {
+      "mpn": "GDEM0397T81P",
+      "why": "The e-ink panel the V1 BOM bills. **Not carried by any of the four** — Good Display sells it direct. The FPC connector for it is listed above, which is the half a distributor does sell."
+    },
+    {
+      "mpn": "NUCLEO-H743ZI2",
+      "why": "The H743 eval board. Carried, but **0 in stock at all three** that list it — and the MCU decision went to the H7A3 anyway."
+    },
+    {
+      "mpn": "X-NUCLEO-SD01",
+      "why": "ST's own microSD expansion. Not carried by any of the four; `MIKROE-924` is listed instead."
+    },
+    {
+      "mpn": "BQ25895EVM",
+      "why": "Charger evaluation board for V1's PMIC. Digi-Key only, 8 in stock, and V2 names no PMIC requirement — left out rather than bought on a guess."
+    },
+    {
+      "mpn": "STLINK-V3SET",
+      "why": "The fuller probe kit, well stocked at three vendors. Left out only because `STLINK-V3MINIE` does the same job here for less; swap if you want the adapters."
+    }
+  ]
+}
