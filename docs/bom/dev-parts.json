@@ -37,40 +37,54 @@
     {
       "ref": "4",
       "qty": 2,
+      "mpn": "SDCIT2/8GB",
+      "manufacturer": "Kingston",
+      "why": "The card itself. `dap/storage-fat32` has nothing to mount without one, and the breakout above is an empty socket — an omission a reader caught before the first order went out. Industrial pSLC rather than a consumer card on purpose: this is the part that gets power-cut mid-write a thousand times during bring-up, and a consumer card answers that by corrupting quietly. Two, so a suspected bad card can be ruled out in one swap."
+    },
+    {
+      "ref": "5",
+      "qty": 2,
+      "mpn": "PA0071",
+      "manufacturer": "Proto Advantage",
+      "why": "QFN-40 to DIP-40 adapter, because the CS43131 below is a QFN-40 and the instruction to hand-solder it was previously pointed at nothing. Two, to match the two DAC dice."
+    },
+    {
+      "ref": "6",
+      "qty": 2,
       "mpn": "CS43131-CNZ",
       "manufacturer": "Cirrus Logic",
       "why": "The DAC the V2 spec picks, and the one part of the audio path a NUCLEO cannot stand in for. Two, because the first QFN-40 hand-soldered to a breakout is not usually the one that works. Cirrus' own CDB43131 eval board is carried by none of the four distributors — checked."
     },
     {
-      "ref": "5",
+      "ref": "7",
       "qty": 1,
       "mpn": "ASV-22.5792MHZ-LR-T",
       "manufacturer": "ABRACON",
       "why": "The 44.1 kHz MCLK family. Both oscillators are listed because the dual-oscillator design exists precisely so neither rate is resampled, and proving that needs both present."
     },
     {
-      "ref": "6",
+      "ref": "8",
       "qty": 1,
       "mpn": "ASV-24.576MHZ-EJ-T",
       "manufacturer": "ABRACON",
       "why": "The 48 kHz MCLK family."
     },
     {
-      "ref": "7",
+      "ref": "9",
       "qty": 2,
       "mpn": "SN74LVC1G3157DCKR",
       "manufacturer": "Texas Instruments",
       "why": "Selects between the two oscillators. Vendored in `hardware/elec/src/parts/` and instantiated by nothing yet — so this is also the part that lets the mux path be tried before it is committed to copper."
     },
     {
-      "ref": "8",
+      "ref": "10",
       "qty": 2,
       "mpn": "FH12-24S-0.5SH(55)",
       "manufacturer": "Hirose",
       "why": "The e-ink panel's 24-pin 0.5 mm FPC connector. `dap/eink-ssd1677` is written and has never driven a physical panel; this is the half of that link a distributor sells."
     },
     {
-      "ref": "9",
+      "ref": "11",
       "qty": 1,
       "mpn": "AKY-LP623255",
       "manufacturer": "AKYGA BATTERY",
@@ -81,6 +95,8 @@
     "Everything below was probed against all four distributor APIs **before** it was written down, so nothing here is a part number somebody hoped existed. What did not survive that is recorded at the bottom rather than deleted.",
     "",
     "This list assumes the **STM32H7A3**, matching `dap/board-h7a3` and the V2 spec — see `MVP-BOM.md` for why that is a decision and not a derivation.",
+    "",
+    "**Not listed, because every desk has them:** a USB micro-B cable for the NUCLEO's on-board ST-LINK, a 3.5 mm headphone or a dummy load for the analogue output, and jumper wire. They are needed; they are not worth an order code.",
     ""
   ],
   "rejected": [
@@ -107,6 +123,18 @@
     {
       "mpn": "STLINK-V3SET",
       "why": "The fuller probe kit, well stocked at three vendors. Left out only because `STLINK-V3MINIE` does the same job here for less; swap if you want the adapters."
+    },
+    {
+      "mpn": "SDSDQAF3-008G-I",
+      "why": "SanDisk industrial 8 GB microSD. Carried by Mouser at **0 in stock**, not carried by the other three. `SDCIT2/8GB` is the stocked equivalent."
+    },
+    {
+      "mpn": "SDSQUNR-032G-GN3MN",
+      "why": "A consumer SanDisk card. Not carried by any of the four, and the wrong class of part anyway — see the note on the card above."
+    },
+    {
+      "mpn": "PA0070",
+      "why": "The other QFN-40 to DIP-40 adapter from the same maker. Digi-Key, **0 in stock**; `PA0071` is the one that is stocked."
     }
   ]
 }

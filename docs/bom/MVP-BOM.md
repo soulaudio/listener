@@ -6,7 +6,7 @@ Verified **2026-12-06** against every distributor API this repo has credentials 
 
 Every product link below was fetched on 2026-12-06: **6** returned HTTP 206, **17** returned HTTP 403. **403** is the healthy answer from a distributor that declines to render for a non-browser — Digi-Key, TME and Farnell all do — and **206** is Mouser serving the ranged request. Only **404** means the link is wrong, and those are marked in the table.
 
-This checks the URL *shape*, not the product: a deliberately invalid Farnell sku also answers 403, because the bot wall replies before the router. That a part exists is established by the API response that produced the row, not by the link.
+Status alone is not the test — a **403** is the healthy answer from a distributor that declines to render for a non-browser, and a *wrong* URL answers 403 too. So each link is followed and its DESTINATION judged: a 404, or a landing on a no-results page (which Farnell serves with a 200), counts as dead. **0** of 23 failed that test.
 
 `factory lead` is the vendor's manufacturing lead time, NOT a delivery estimate. It is routinely in the hundreds of days beside a healthy stock figure, and means what happens after the shelf empties.
 
@@ -55,7 +55,7 @@ Datasheet: <https://abracon.com/Oscillators/ASV.pdf>
 |---|---|---:|---:|---:|---|---|
 | tme | stocked | 17000 | — | — | — | [ASV22.5792MHZLRT-0](https://www.tme.eu/en/details/asv22.5792mhzlrt-0/) |
 | digikey | stocked | 1319 | 2.11 EUR | 84 d | Active | [535-ASV-22.5792MHZ-LR-TCT-ND](https://www.digikey.nl/en/products/detail/abracon-llc/ASV-22-5792MHZ-LR-T/15995980) |
-| farnell | carried, 0 in stock | 0 | — | 92 d | STOCKED | [3820551](https://cz.farnell.com/abracon/asv-22-5792mhz-lr-t/dp/3820551) |
+| farnell | carried, 0 in stock | 0 | — | 92 d | STOCKED | [3820551](https://cz.farnell.com/abracon/asv-22-5792mhz-lr-t/oscillator-22-5792mhz-7mmx5-08mm/dp/3820551) |
 | mouser | carried, 0 in stock | 0 | 2.06 EUR | 84 d | — | [815-ASV225792MHZLRT](https://cz.mouser.com/en/ProductDetail/ABRACON/ASV-22.5792MHZ-LR-T?qs=fnpEE5GccuOy%2FTECAxvETg%3D%3D) |
 
 ## mclk-osc-48k — `ASV-24.576MHZ-EJ-T`
@@ -71,7 +71,7 @@ Datasheet: <https://abracon.com/Oscillators/ASV.pdf>
 | tme | stocked | 10000 | — | — | — | [ASV24.576MHZEJT-0](https://www.tme.eu/en/details/asv24.576mhzejt-0/) |
 | mouser | stocked | 4682 | 2.00 EUR | 84 d | — | [815-ASV-24.576-EJ-T](https://cz.mouser.com/en/ProductDetail/ABRACON/ASV-24.576MHZ-EJ-T?qs=GgB7MJ%2FTIsRYewXBpNiXkA%3D%3D) |
 | digikey | stocked | 4111 | 2.00 EUR | 84 d | Active | [535-9318-1-ND](https://www.digikey.nl/en/products/detail/abracon-llc/ASV-24-576MHZ-EJ-T/675513) |
-| farnell | stocked | 1485 | 47.67 CZK | 92 d | STOCKED | [1611834](https://cz.farnell.com/abracon/asv-24-576mhz-ej-t/dp/1611834) |
+| farnell | stocked | 1485 | 47.67 CZK | 92 d | STOCKED | [1611834](https://cz.farnell.com/abracon/asv-24-576mhz-ej-t/osc-24-576m-15pf-cl-7x5-08mm-smt/dp/1611834) |
 
 ## mclk-mux — `SN74LVC1G3157DCKR`
 
@@ -85,7 +85,7 @@ Datasheet: <https://www.ti.com/lit/ds/symlink/sn74lvc1g3157.pdf?ts=1728540283477
 |---|---|---:|---:|---:|---|---|
 | digikey | stocked | 878421 | 0.22 EUR | 182 d | Active | [296-14909-1-ND](https://www.digikey.nl/en/products/detail/texas-instruments/SN74LVC1G3157DCKR/562895) |
 | mouser | stocked | 433563 | 0.21 EUR | 182 d | — | [595-SN74LVC1G3157DCK](https://cz.mouser.com/en/ProductDetail/Texas-Instruments/SN74LVC1G3157DCKR?qs=PVVDbbWpW3J21wbz0QWbxg%3D%3D) |
-| farnell | ⚠ **MPN differs:** `FSA3157P6X` | 30585 | — | 358 d | NO_LONGER_MANUFACTURED | [1564487](https://cz.farnell.com/onsemi/fsa3157p6x/dp/1564487) |
+| farnell | ⚠ **MPN differs:** `FSA3157P6X` | 30585 | — | 358 d | NO_LONGER_MANUFACTURED | [1564487](https://cz.farnell.com/onsemi/fsa3157p6x/ic-switch-analog-spdt-sc70-6/dp/1564487) |
 | tme | carried, 0 in stock | 0 | 0.20 EUR | — | — | [SN74LVC1G3157DCKR](https://www.tme.eu/en/details/sn74lvc1g3157dckr/) |
 
 ## mcu — `STM32H7A3ZIT6`
@@ -101,7 +101,7 @@ Datasheet: <https://www.st.com/resource/en/datasheet/stm32h7a3zi.pdf>
 | vendor | state | stock | qty-1 | factory lead | lifecycle | link |
 |---|---|---:|---:|---:|---|---|
 | digikey | carried, 0 in stock | 0 | 16.18 EUR | 364 d | Active | [497-STM32H7A3ZIT6-ND](https://www.digikey.nl/en/products/detail/stmicroelectronics/STM32H7A3ZIT6/11502699) |
-| farnell | carried, 0 in stock | 0 | 335.62 CZK | 372 d | STOCKED | [3297728](https://cz.farnell.com/stmicroelectronics/stm32h7a3zit6/dp/3297728) |
+| farnell | carried, 0 in stock | 0 | 335.62 CZK | 372 d | STOCKED | [3297728](https://cz.farnell.com/stmicroelectronics/stm32h7a3zit6/arm-cortex-m7-mcu/dp/3297728) |
 | mouser | carried, 0 in stock | 0 | 13.52 EUR | 364 d | — | [511-STM32H7A3ZIT6](https://cz.mouser.com/en/ProductDetail/STMicroelectronics/STM32H7A3ZIT6?qs=xZ%2FP%252Ba9zWqZE%252B9TFQxqASA%3D%3D) |
 | tme | carried, 0 in stock | 0 | 13.11 EUR | — | — | [STM32H7A3ZIT6](https://www.tme.eu/en/details/stm32h7a3zit6/) |
 
@@ -116,7 +116,7 @@ Datasheet: <https://gct.co/files/specs/mem2080-spec.pdf>
 | mouser | stocked | 13913 | 1.39 EUR | 49 d | — | [640-MEM2080-0012800A](https://cz.mouser.com/en/ProductDetail/GCT/MEM2080-00-128-00-A?qs=vvQtp7zwQdPJXzpf1SnYug%3D%3D) |
 | tme | stocked | 4540 | 1.28 EUR | — | — | [MEM2080-00-128-00A](https://www.tme.eu/en/details/mem2080-00-128-00a/) |
 | digikey | stocked | 2989 | 1.45 EUR | 49 d | Active | [2073-MEM2080-00-128-00-ACT-ND](https://www.digikey.nl/en/products/detail/gct/MEM2080-00-128-00-A/16681105) |
-| farnell | stocked | 1763 | 36.97 CZK | 43 d | STOCKED | [4058510](https://cz.farnell.com/gct/mem2080-00-128-00-a/dp/4058510) |
+| farnell | stocked | 1763 | 36.97 CZK | 43 d | STOCKED | [4058510](https://cz.farnell.com/global-connector-technology/mem2080-00-128-00-a/connector-micro-sd-8pos-push-push/dp/4058510) |
 
 ## battery — `AKY-LP623255`
 
