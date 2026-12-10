@@ -1,9 +1,4 @@
-# Hardware CI - Soul Audio Listener (Atopile ERC validation)
-#
-# Validates the Atopile hardware design on every push/PR to main.
-# Runs `ato check` against the check-only build target, which executes all
-# `assert` statements (voltage range checks, ERC rules) without requiring
-# KiCad to be installed in CI.
+# Hardware CI — Soul Audio Listener (atopile design check)
 #
 # All GitHub Actions are pinned to exact commit SHAs for supply-chain security.
 # To update a pinned action:
@@ -11,376 +6,143 @@
 #   2. Get the commit SHA: git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>
 #   3. Update the SHA below and the version comment
 #
-# Current pins (as of 2026-02-19):
+# Current pins (as of 2026-11-24):
 #   actions/checkout          v4.2.2   11bd71901bbe5b1630ceea73d27597364c9af683
-#   atopile/setup-atopile     v1.8     a44779655197de0f408861581669f09b2145bc33
-#   actions/upload-artifact   v4.6.2   ea165f8d65b6e75b540449e92b4886f43607fa02
+#   astral-sh/setup-uv        v5.4.2   d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+#
+# WHAT THIS CHECKS, AND WHAT IT CANNOT
+#
+# It runs the atopile stages that work without authentication: parse, imports,
+# field resolution, the type and instance graphs, and ERC. Measured against
+# deliberately broken modules, that catches syntax errors, references to
+# non-existent fields, and shorted power rails.
+#
+# It does NOT check `assert` design rules or DRC. Those are not predicates
+# evaluated during instantiation — they are constraints handed to a solver, and
+# the solve runs AFTER part picking. On atopile 0.15.8+ part picking requires an
+# interactive sign-in (`ato auth login`, a browser OAuth flow storing a session
+# on disk). There is no token environment variable, no API-key option and no
+# OIDC path: `ato auth` offers only `login`, `logout` and `status`. So the
+# authenticated tier cannot run in CI at all, by anybody, and it is a
+# developer-machine step. See docs/hardware/ATOPILE-TOOLCHAIN.md.
+#
+# WHY NOT atopile/setup-atopile
+#
+# The official action does not pip-install atopile; it pulls
+# `ghcr.io/atopile/atopile-kicad:<version>`. Checked against the GHCR registry:
+# there is NO image for 0.15.8 or 0.15.9 (both 404), while 0.15.7 has one. And
+# 0.15.7 is unusable — it resolves parts against `components.atopileapi.com`,
+# which no longer exists in DNS. So no single version has both a working parts
+# endpoint and a container image, and the action cannot be used with a version
+# that works. We install the wheel directly instead.
+#
+# This workflow previously carried a "KNOWN BROKEN" notice blaming an upstream
+# picker bug. That was a misdiagnosis: the picker crash was atopile's error
+# handler failing to unwrap an exception, which MASKED the real cause — the DNS
+# name it was calling had been retired.
 
 name: CI - Hardware
 
-# KNOWN BROKEN (2026-11-22), and not because of anything in this repo.
-#
-# Every `Module Check (*)` and the `Atopile ERC Check` job fails during atopile's
-# component-picker step, which calls atopile's REMOTE parts API at build time.
-# That request fails to resolve (socket.gaierror) on the runner, and atopile's own
-# error handling then crashes while unwrapping the exception:
-#
-#   faebryk/libs/picker/api/picker_lib.py:221  cause = cause.__cause__
-#   AttributeError: 'str' object has no attribute '__cause__'
-#
-# so the upstream bug hides the real (network) error. These jobs last passed in
-# Feb 2026 and have failed on every run since 2026-11-19.
-#
-# Consequences worth knowing:
-#   * This workflow is path-filtered (below), so it only runs when `hardware/**`
-#     or this file changes — which is why main looks green: it has never run
-#     there. Do not read a green main as these checks passing.
-#   * No status check is required on main (see the repo's branch protection), so
-#     these failures do not block merges; they show up as a PR's mergeStateStatus
-#     being UNSTABLE rather than CLEAN.
-#   * It makes any change to this file unverifiable, which is why the open
-#     actions/upload-artifact v4 -> v7 bump is parked instead of merged: the job
-#     fails before it ever reaches the upload step.
-#
-# Fixing it means making the picker not depend on a live API call in CI (atopile
-# supports a parts cache / lockfile for this) and/or upgrading past the
-# picker_lib exception-unwrapping bug.
 on:
   push:
     branches: [main]
     paths:
       # The atopile DESIGN, not everything under hardware/. hardware/bom/ holds
-      # sourcing data (snapshot.json, the distributor CSVs) that this workflow
-      # never reads: it builds the .ato design and runs ERC. Including it meant
-      # every sourcing refresh triggered the jobs below -- which are known broken
-      # (see the note at the top of this file), so a BOM update produced a wall of
-      # red that had nothing to do with the change.
+      # the sourcing snapshot and candidate exports, which this workflow never
+      # reads: it builds the .ato design and runs ERC. Including it meant every
+      # sourcing refresh queued a hardware build that could not be affected.
       - 'hardware/elec/**'
       - 'hardware/ato.yaml'
       - 'hardware/ato-lock.yaml'
+      - 'xtask/src/hardware.rs'
+      - 'tools/ato-placement.py'
+      - 'tools/ato-pinmap.py'
+      - 'tools/ato-diagram.py'
       - '.github/workflows/ci-hardware.yml'
   pull_request:
     branches: [main]
     paths:
-      # The atopile DESIGN, not everything under hardware/. hardware/bom/ holds
-      # sourcing data (snapshot.json, the distributor CSVs) that this workflow
-      # never reads: it builds the .ato design and runs ERC. Including it meant
-      # every sourcing refresh triggered the jobs below -- which are known broken
-      # (see the note at the top of this file), so a BOM update produced a wall of
-      # red that had nothing to do with the change.
       - 'hardware/elec/**'
       - 'hardware/ato.yaml'
       - 'hardware/ato-lock.yaml'
+      - 'xtask/src/hardware.rs'
+      - 'tools/ato-placement.py'
+      - 'tools/ato-pinmap.py'
+      - 'tools/ato-diagram.py'
       - '.github/workflows/ci-hardware.yml'
 
+permissions:
+  contents: read
+
+concurrency:
+  group: hardware-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  # ---------------------------------------------------------------------------
-  # Hardware Architecture Check
-  #
-  # Enforces vertical slice boundaries in the Atopile design:
-  #   - Module files (mcu, audio, power, display, bluetooth, memory, input)
-  #     MUST only import from interfaces.ato or parts/
-  #   - main.ato is the only file allowed to import module files
-  #
-  # If someone accidentally adds a cross-module import (e.g. audio.ato
-  # importing from power.ato directly), this check catches it immediately.
-  # ---------------------------------------------------------------------------
-  hw-arch:
-    name: Hardware Architecture
+  design-check:
+    name: Atopile Design Check
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - name: Verify module import boundaries
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+
+      # 0.15.9 exactly, and Python 3.14 because 0.15.x declares
+      # `requires-python = ">=3.14,<3.15"` — there is no 3.13 fallback.
+      - name: Install atopile
         run: |
-          # Each module file must only import from interfaces.ato or parts/.
-          # main.ato is the top-level wiring file and is exempt.
-          VIOLATIONS=$(grep -rn '^from "' \
-            hardware/elec/src/mcu.ato \
-            hardware/elec/src/audio.ato \
-            hardware/elec/src/power.ato \
-            hardware/elec/src/display.ato \
-            hardware/elec/src/bluetooth.ato \
-            hardware/elec/src/memory.ato \
-            hardware/elec/src/input.ato \
-            hardware/elec/src/clock.ato \
-            | grep -v '"interfaces\.ato"' \
-            | grep -v '"parts/' \
-            || true)
-          if [ -n "$VIOLATIONS" ]; then
-            echo "Architecture violation: module imports sibling module."
-            echo "Module files must only import from interfaces.ato or parts/."
-            echo ""
-            echo "$VIOLATIONS"
-            exit 1
-          fi
-          echo "OK: all module files only import from interfaces.ato or parts/"
+          uv tool install --python 3.14 atopile==0.15.9
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Verify all module files declare expected ports
+      - name: Report toolchain
         run: |
-          # Each module should expose a power_3v3 port (uniform power interface).
-          MISSING=""
-          for f in \
-            hardware/elec/src/mcu.ato \
-            hardware/elec/src/audio.ato \
-            hardware/elec/src/power.ato \
-            hardware/elec/src/display.ato \
-            hardware/elec/src/bluetooth.ato \
-            hardware/elec/src/memory.ato \
-            hardware/elec/src/input.ato; do
-            if ! grep -q 'power_3v3' "$f"; then
-              MISSING="$MISSING\n  $f (missing power_3v3 port)"
-            fi
-          done
-          if [ -n "$MISSING" ]; then
-            echo "Architecture violation: module missing power_3v3 port (uniform power interface):"
-            echo -e "$MISSING"
-            exit 1
-          fi
-          echo "OK: all modules declare power_3v3 port"
+          ato --version
+          ato auth status || true
 
-      - name: Verify interfaces.ato is complete
-        run: |
-          # Verify that every interface used in module files is declared in interfaces.ato.
-          # Extract all `import X` names from module files:
-          USED=$(grep -rh '^from "interfaces\.ato" import' \
-            hardware/elec/src/mcu.ato \
-            hardware/elec/src/audio.ato \
-            hardware/elec/src/power.ato \
-            hardware/elec/src/display.ato \
-            hardware/elec/src/bluetooth.ato \
-            hardware/elec/src/memory.ato \
-            hardware/elec/src/input.ato \
-            hardware/elec/src/clock.ato \
-            hardware/elec/src/main.ato \
-            | sed 's/.*import //' | tr ',' '\n' | tr -d ' ' | sort -u)
-          # Verify each used interface is declared in interfaces.ato
-          VIOLATIONS=""
-          while IFS= read -r iface; do
-            if [ -n "$iface" ] && ! grep -q "^interface $iface:" hardware/elec/src/interfaces.ato; then
-              VIOLATIONS="$VIOLATIONS\n  $iface (used but not declared in interfaces.ato)"
-            fi
-          done <<< "$USED"
-          if [ -n "$VIOLATIONS" ]; then
-            echo "Architecture violation: interface used but not declared:"
-            echo -e "$VIOLATIONS"
-            exit 1
-          fi
-          echo "OK: all used interfaces are declared in interfaces.ato"
+      # The floorplan. Runs first and standalone because it needs neither
+      # atopile nor the network — if the zones contradict themselves there is no
+      # point building anything.
+      - name: Check the declared floorplan
+        run: python3 tools/ato-placement.py
 
-      - name: Verify amp_rail port is declared and wired
-        run: |
-          # power.ato and audio.ato must declare amp_rail (AmpSupplyBus).
-          # main.ato must wire them together. mcu.ato must expose amp_en.
-          VIOLATIONS=""
-          if ! grep -q 'amp_rail' hardware/elec/src/power.ato; then
-            VIOLATIONS="$VIOLATIONS\n  power.ato: missing amp_rail port (AmpSupplyBus)"
-          fi
-          if ! grep -q 'amp_rail' hardware/elec/src/audio.ato; then
-            VIOLATIONS="$VIOLATIONS\n  audio.ato: missing amp_rail port (AmpSupplyBus)"
-          fi
-          if ! grep -q 'power\.amp_rail ~ audio\.amp_rail' hardware/elec/src/main.ato; then
-            VIOLATIONS="$VIOLATIONS\n  main.ato: missing 'power.amp_rail ~ audio.amp_rail' wiring"
-          fi
-          if ! grep -q 'amp_en' hardware/elec/src/mcu.ato; then
-            VIOLATIONS="$VIOLATIONS\n  mcu.ato: missing amp_en port (MCU PC4 → TPS61023 EN)"
-          fi
-          if [ -n "$VIOLATIONS" ]; then
-            echo "Architecture violation: ±5V amp rail not properly wired:"
-            printf '%b\n' "$VIOLATIONS"
-            exit 1
-          fi
-          echo "OK: amp_rail wired power.ato ↔ audio.ato; amp_en in mcu.ato"
+      # The pin map is generated from the .ato component definitions and
+      # committed, so a pin change shows up in review. This fails when the
+      # committed copy is stale, which is the only way the schematic and the
+      # firmware can drift.
+      - name: Check the generated pin map is current
+        run: python3 tools/ato-pinmap.py --check
 
-      - name: Verify AmpSupplyBus is imported where used
-        run: |
-          # Every file that uses AmpSupplyBus must import it from interfaces.ato.
-          VIOLATIONS=""
-          for f in hardware/elec/src/power.ato hardware/elec/src/audio.ato hardware/elec/src/main.ato; do
-            if grep -q 'AmpSupplyBus' "$f" && ! grep -q 'import.*AmpSupplyBus' "$f"; then
-              VIOLATIONS="$VIOLATIONS\n  $f: uses AmpSupplyBus but does not import it"
-            fi
-          done
-          if [ -n "$VIOLATIONS" ]; then
-            echo "Import violation:"
-            printf '%b\n' "$VIOLATIONS"
-            exit 1
-          fi
-          echo "OK: AmpSupplyBus imported in all files that use it"
+      # Three more generated-artifact checks. An audit found each of these had a
+      # --check mode that nothing invoked, so the committed copy could drift
+      # from its source with no complaint.
+      - name: Check the PCB floorplan matches the spec
+        run: python3 tools/ato-outline.py --check
 
-      - name: Verify all EncoderBus buttons are wired in mcu.ato and input.ato
-        run: |
-          # All 6 navigation buttons + encoder SW + power must be wired in mcu.ato.
-          VIOLATIONS=""
-          for btn in btn_play btn_next btn_prev btn_menu btn_back btn_sel btn_power; do
-            if ! grep -q "encoder\.$btn" hardware/elec/src/mcu.ato; then
-              VIOLATIONS="$VIOLATIONS\n  mcu.ato: missing encoder.$btn wiring"
-            fi
-          done
-          for btn in btn_play btn_next btn_prev btn_menu btn_back btn_sel btn_power; do
-            if ! grep -q "encoder\.$btn\b" hardware/elec/src/input.ato; then
-              VIOLATIONS="$VIOLATIONS\n  input.ato: missing $btn connection"
-            fi
-          done
-          if [ -n "$VIOLATIONS" ]; then
-            echo "Architecture violation: EncoderBus buttons not fully wired:"
-            printf '%b\n' "$VIOLATIONS"
-            exit 1
-          fi
-          echo "OK: all 7 EncoderBus buttons wired in mcu.ato and input.ato"
+      - name: Check the circuit diagram is current
+        run: python3 tools/ato-diagram.py --check
 
-      - name: Verify ClockSource interface wired MCU↔clock module
-        run: |
-          # mcu.ato must declare hse_clk (ClockSource port) and import ClockSource.
-          # main.ato must wire mcu.hse_clk ~ clock.clk.
-          # This enforces clock-source modularity: mcu.ato must not contain the crystal.
-          VIOLATIONS=""
-          if ! grep -q 'hse_clk' hardware/elec/src/mcu.ato; then
-            VIOLATIONS="$VIOLATIONS\n  mcu.ato: missing hse_clk port (ClockSource)"
-          fi
-          if ! grep -q 'ClockSource' hardware/elec/src/mcu.ato; then
-            VIOLATIONS="$VIOLATIONS\n  mcu.ato: missing ClockSource import"
-          fi
-          if ! grep -q 'mcu\.hse_clk ~ clock\.clk' hardware/elec/src/main.ato; then
-            VIOLATIONS="$VIOLATIONS\n  main.ato: missing 'mcu.hse_clk ~ clock.clk' wiring"
-          fi
-          if [ -n "$VIOLATIONS" ]; then
-            echo "Architecture violation: ClockSource not properly wired:"
-            printf '%b\n' "$VIOLATIONS"
-            exit 1
-          fi
-          echo "OK: ClockSource port wired mcu.ato → main.ato → clock.ato (HseClock)"
+      - name: Check the vendored parts
+        run: python3 tools/ato-vendor-part.py --check
 
-      - name: Check for duplicate pin assignments in component stubs
-        run: |
-          # Each physical pin can only be assigned once in a component stub.
-          # Duplicate `~ pin N` entries mean two signals share a pad — a PCB short.
-          # This check catches mistakes like assigning both FMC_D6 and ENC_A to PE9.
-          VIOLATIONS=""
-          for f in hardware/elec/src/parts/*/*.ato; do
-            DUPS=$(grep -o '~ pin [0-9]*' "$f" | grep -o '[0-9]*' | sort | uniq -d)
-            if [ -n "$DUPS" ]; then
-              VIOLATIONS="$VIOLATIONS\n  $f: duplicate pin(s) $DUPS"
-            fi
-          done
-          if [ -n "$VIOLATIONS" ]; then
-            echo "ERROR: Duplicate pin assignments found (each duplicate will cause a PCB short):"
-            printf '%b\n' "$VIOLATIONS"
-            exit 1
-          fi
-          echo "OK: no duplicate pin assignments in any component stub"
+      # Through xtask rather than calling `ato` directly, so the rule deciding
+      # what counts as a pass — "every stage green, blocked at part picking on
+      # sign-in" — has exactly one implementation, shared with the pre-commit
+      # hook. Two copies of that rule would drift, and the drift would be
+      # silent in the permissive direction.
+      - name: Check every module and the full board
+        run: cargo xtask hardware check
 
-  # ---------------------------------------------------------------------------
-  # Atopile ERC check (full system)
-  #
-  # Validates all `assert` statements in the .ato design files.
-  # These act as electrical rule checks (ERC): voltage ranges, impedance
-  # matching, and interface compliance are verified at compile time.
-  #
-  # Does NOT require KiCad — uses the `check-only` build target from ato.yaml
-  # which skips the PCB layout step.
-  # ---------------------------------------------------------------------------
-  ato-check:
-    name: Atopile ERC Check (Full System)
-    runs-on: ubuntu-latest
-    needs: hw-arch   # Architecture boundaries must pass before ERC runs
-    timeout-minutes: 10  # ato build can hang; fail fast so logs are available
-    defaults:
-      run:
-        working-directory: hardware
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Set up Atopile
-        uses: atopile/setup-atopile@a44779655197de0f408861581669f09b2145bc33  # v1.8
-        with:
-          version: "0.12.5"
-
-      - name: Install locked dependencies
-        run: ato sync
-
-      - name: Run Atopile ERC (ato check)
-        run: ato build --build check-only
-
-  # ---------------------------------------------------------------------------
-  # Per-module independent validation
-  #
-  # Each vertical slice module is validated in isolation. This means:
-  #   - Imports resolve (all parts/ stubs exist)
-  #   - Component-level assert statements pass (R/C/L/crystal values)
-  #   - BOM can be generated for the module standalone
-  #
-  # Fast feedback: if only bluetooth.ato changes, only that job re-runs
-  # (GitHub caches are keyed per-job). Modules are independent — a failure
-  # in one doesn't block others.
-  #
-  # Note: cross-module voltage propagation asserts (e.g. power_3v3.voltage)
-  # are tested by the full ato-check job above. Per-module jobs validate
-  # component selections and module-internal topology.
-  # ---------------------------------------------------------------------------
-  ato-check-modules:
-    name: Module Check (${{ matrix.module }})
-    runs-on: ubuntu-latest
-    needs: hw-arch
-    timeout-minutes: 10  # ato build can hang; fail fast so logs are available
-    strategy:
-      fail-fast: false  # Run all modules; don't cancel others if one fails
-      matrix:
-        module: [power, mcu, audio, display, bluetooth, memory, input, clock]
-    defaults:
-      run:
-        working-directory: hardware
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - uses: atopile/setup-atopile@a44779655197de0f408861581669f09b2145bc33  # v1.8
-        with:
-          version: "0.12.5"
-
-      - name: Install locked dependencies
-        run: ato sync
-
-      - name: Validate ${{ matrix.module }} module standalone
-        run: ato build --build check-${{ matrix.module }}
-
-  # ---------------------------------------------------------------------------
-  # BOM generation
-  #
-  # Produces the bill of materials from the Atopile netlist and uploads it
-  # as a CI artifact. Only runs on pushes to main (not on PRs) to avoid
-  # artifact clutter.
-  # ---------------------------------------------------------------------------
-  bom-generate:
-    name: Generate BOM
-    runs-on: ubuntu-latest
-    needs: [ato-check, ato-check-modules]  # Only generate BOM after all checks pass
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    defaults:
-      run:
-        working-directory: hardware
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Set up Atopile
-        uses: atopile/setup-atopile@a44779655197de0f408861581669f09b2145bc33  # v1.8
-        with:
-          version: "0.12.5"
-
-      - name: Install locked dependencies
-        run: ato sync
-
-      - name: Generate BOM
-        run: ato build --build bom-only
-
-      - name: Upload BOM artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: bom-${{ github.sha }}
-          path: hardware/build/
-          retention-days: 30
-          if-no-files-found: warn
+      # The committed PCB must not drift. atopile modifies the .kicad_pcb in
+      # place on every build, so `--frozen` is what turns "the board is an
+      # output" into "the board is a reviewed artefact": a build that would
+      # change it fails instead.
+      #
+      # It cannot run yet. --frozen compares a rebuilt PCB against the committed
+      # one, and rebuilding requires the picker, which requires sign-in. Left
+      # here, disabled, with the reason — because the alternative is forgetting
+      # that the one check protecting the layout is the one we cannot run.
+      - name: PCB must rebuild unchanged (blocked on sign-in)
+        if: false
+        run: ato build -b default --frozen

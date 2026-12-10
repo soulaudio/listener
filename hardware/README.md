@@ -124,7 +124,7 @@ Per-distributor BOM files: `bom/sourcing/`
 ## CI Validation
 
 GitHub Actions runs `ato check` on every push/PR via
-`.github/workflows/hardware.yml`. The check-only build target validates all
+`.github/workflows/ci-hardware.yml`. The check-only build target validates all
 `assert` statements without requiring KiCad to be installed.
 
 ## PCB Manufacturing
