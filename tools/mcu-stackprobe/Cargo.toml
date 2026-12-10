@@ -53,7 +53,7 @@ bench = false
 # surround-Opus AnyDecoder variant) — see dap/Cargo.toml's workspace.dependencies
 # comment for the full rationale; mirrored here since this harness measures
 # the same decode path the DAP board will run.
-soul-audio-core = { path = "../../../soul-audio-core/crates/soul-audio-core", default-features = false, features = ["embedded-profile"] }
+soul-audio-core = { path = "../../../soul-audio-core/crates/core", default-features = false, features = ["embedded-profile"] }
 # dap-core (the board-agnostic App + firmware::step + stub ports) — only the
 # `tick` feature's whole-firmware-tick measurement uses it (see main.rs). It is
 # a MEMBER of the dap/ workspace, so its own deps (soul-audio-core/-engine,
