@@ -51,7 +51,7 @@
 #                                       tools/mcu-stackprobe/rust-toolchain.toml,
 #                                       which governs the probe builds.)
 
-name: CI
+name: CI - Firmware
 
 on:
   push:
