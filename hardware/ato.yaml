@@ -1,10 +1,15 @@
 # Soul Audio Listener — Atopile Project Manifest
 # https://docs.atopile.io/atopile/reference/config
 #
-# Stable toolchain pin. The v0.14.x pre-release requires Python 3.14 and has
-# breaking changes from the core rewrite (January 2026). Pin to stable v0.12.x
-# until v0.14 is declared stable.
-requires-atopile: "^0.12.5"
+# Toolchain pin. See docs/hardware/ATOPILE-TOOLCHAIN.md for the measurements
+# behind this number — it is not a preference, it is the only version that works.
+#
+# The previous pin was "^0.12.5", chosen to stay on a stable line. That line is
+# now permanently dead: 0.12.x and 0.15.7 resolve parts against
+# `components.atopileapi.com`, which NO LONGER RESOLVES IN DNS. Only 0.15.8+
+# points at `legacy.atopileapi.com`, which is alive. So the choice is 0.15.8+ or
+# nothing, regardless of how stable the older line looks.
+requires-atopile: "^0.15.9"
 
 paths:
   src: elec/src
@@ -17,38 +22,41 @@ builds:
   default:
     entry: elec/src/main.ato:SoulAudioDAP
     targets:
-      - __default__
+      - default
+    # ── Locking ──────────────────────────────────────────────────────────────
+    #
+    # atopile MODIFIES the .kicad_pcb in place on every build — there is no
+    # netlist hand-off, the PCB is the output. So every placement, designator and
+    # net name is something a rebuild can change, and these three keys are what
+    # stop it doing so silently.
+    #
+    # keep_designators defaults to true already; it is stated explicitly because
+    # relying on an upstream default for something this consequential is how it
+    # changes under you in a minor release.
+    #
+    # keep_picked_parts matters most: without it a rebuild re-queries the parts
+    # service and can swap a 100 nF 0402 for a different maker's 100 nF 0402,
+    # which is invisible in a diff of the .ato sources and visible in a reel you
+    # have already bought.
+    keep_designators: true
+    keep_net_names: true
+    keep_picked_parts: true
     exclude_checks:
       # PCB layout is in progress — DRC will fail until routing is complete.
       # Remove this exclusion once the board is fully routed.
       - PCB.requires_drc_check
 
-  # ── check-only ────────────────────────────────────────────────────────────
-  # Schematic + ERC validation only (assert statements), no BOM/PCB output.
-  # Used in CI: `ato build --build check-only`.
-  #
-  # targets: [bom] — REQUIRED for correct stdlib initialization in CI.
-  #   - Initializes atopile in BOM mode (no KiCad installation needed).
-  #   - Registers Electrical/ElectricPower/Capacitor/Resistor stdlib types.
-  # DO NOT use targets: [] — that triggers full KiCad build mode which fails
-  # on CI runners without KiCad installed ("Initializing app" fails and stdlib
-  # types are never registered → "No class found for Electrical" on every file).
-  check-only:
-    entry: elec/src/main.ato:SoulAudioDAP
-    targets:
-      - bom
-    exclude_checks:
-      - PCB.requires_drc_check
 
-  # ── bom-only ──────────────────────────────────────────────────────────────
-  # Generates BOM without touching the PCB file.
-  # Useful for sourcing checks in CI (only runs on push to main, not PRs).
-  bom-only:
-    entry: elec/src/main.ato:SoulAudioDAP
-    targets:
-      - bom
-    exclude_checks:
-      - PCB.requires_drc_check
+
+  # `check-only` and `bom-only` used to live here, both entered at
+  # `main.ato:SoulAudioDAP` like `default`. atopile 0.15.x rejects that outright:
+  #
+  #   Multiple build targets share the same entry point in ato.yaml
+  #     Conflicting build targets: `bom-only`, `check-only`, `default`
+  #
+  # The distinction they encoded is an invocation concern, not a build, so it
+  # moved to the command line: `ato build -b default -t bom` for a BOM,
+  # `-t default` for the full artefact set. Neither needs KiCad.
 
   # ── per-module check targets ───────────────────────────────────────────────
   # Each module can be validated independently. This enables:
