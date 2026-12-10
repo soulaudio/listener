@@ -24,7 +24,7 @@ untrusted input, and it is worth reporting:
 
 - malformed audio files or metadata that crash, hang, or corrupt memory while
   decoding (the decoders live in
-  [soul-audio-core](https://github.com/soulaudio/soul-audio-core), but a finding
+  [soul-audio-core](https://github.com/soulaudio/core), but a finding
   reached through this firmware belongs here)
 - anything reachable over USB (UAC2), BLE/GATT, or the microSD filesystem
 - a stack overflow on the audio path, which on a Cortex-M7 with no MMU is a

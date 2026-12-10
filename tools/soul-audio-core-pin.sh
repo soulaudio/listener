@@ -15,7 +15,7 @@
 # local ../../soul-audio-core at it, or let the DAP PR's CI do it) before merging.
 set -euo pipefail
 
-REPO="https://github.com/soulaudio/soul-audio-core"
+REPO="https://github.com/soulaudio/core"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 PIN_FILE="$SCRIPT_DIR/../.github/soul-audio-core.pin"
 

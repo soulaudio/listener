@@ -1,6 +1,6 @@
 name: Checkout soul-audio-core sibling
 description: >
-  Check out the public soulaudio/soul-audio-core repo at the on-disk location
+  Check out the public soulaudio/core repo at the on-disk location
   the dap workspace (and tools/mcu-stackprobe) path-deps point at. Those
   manifests use `path = "../../soul-audio-core/..."` relative to dap/, i.e. a
   SIBLING of the checked-out repo ($GITHUB_WORKSPACE/../soul-audio-core), which
@@ -48,7 +48,7 @@ runs:
     - name: Check out soul-audio-core into a workspace subdir
       uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       with:
-        repository: soulaudio/soul-audio-core
+        repository: soulaudio/core
         ref: ${{ steps.resolve.outputs.ref }}
         path: .soul-audio-core-sibling
 
