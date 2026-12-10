@@ -9,11 +9,11 @@ members = ["core", "sim", "board-h7a3", "arch-tests", "eink-ssd1677", "storage-f
 # decoders (dead code on a stereo DAC) to fit the H7A3 SRAM budget. Surround
 # source files are downmixed to stereo at DAP import (see soul-audio-core's
 # dap-index doc). All stereo/mono formats are unaffected.
-soul-audio-core   = { path = "../../soul-audio-core/crates/soul-audio-core", default-features = false, features = ["embedded-profile"] }
-soul-audio-engine = { path = "../../soul-audio-core/crates/soul-audio-engine" }
+soul-audio-core   = { path = "../../soul-audio-core/crates/core", default-features = false, features = ["embedded-profile"] }
+soul-audio-engine = { path = "../../soul-audio-core/crates/engine" }
 # The on-SD `.soulidx` catalog reader (no_std, no-alloc default surface) —
 # dap-arch-tests pins `IndexReader<Src>` to the catalog-index SRAM budget.
-soul-audio-index  = { path = "../../soul-audio-core/crates/soul-audio-index" }
+soul-audio-index  = { path = "../../soul-audio-core/crates/index" }
 
 # The e-ink UI toolkit is the standalone `eink-ui` crate at the repo root (its
 # own workspace, excluded from both this one and the root). dap/ consumes it via

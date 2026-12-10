@@ -857,11 +857,15 @@ fn audio_player_fits_the_h7a3_audio_path_budget() {
 /// architecturally a no-alloc header cache (a `RefCell<Src>` + the parsed
 /// ~64 B fixed header) that re-seeks and re-reads the source on every field
 /// access, so it must stay a small CONSTANT regardless of how large the
-/// catalog it indexes gets — it never caches a record, a string, or
-/// anything else that would scale with library size. 256 B is generous
-/// headroom over the measured 96 B while still catching essentially any
-/// real growth (e.g. an accidentally-added cache field).
-const INDEX_READER_CONST_SIZE_CEILING: usize = 256;
+/// catalog it indexes gets: it never caches a record, a string, or anything
+/// else that would scale with library size. Its size is dominated by the inline
+/// `Sections` directory (one fixed `Sec` offset/len per section type), so it
+/// grows only when the index FORMAT gains a section, never with catalog size.
+/// The v9 format's added sections (discs, genres, uids, audio keys, MBIDs,
+/// loudness, side files, ...) put the measured size at 344 B; 512 B is generous
+/// headroom over that while still catching any real growth (e.g. an
+/// accidentally-added cache field that WOULD scale with library size).
+const INDEX_READER_CONST_SIZE_CEILING: usize = 512;
 
 #[test]
 fn index_reader_size_is_a_small_constant_independent_of_catalog_size() {
