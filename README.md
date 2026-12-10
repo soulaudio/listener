@@ -80,7 +80,7 @@ cargo xtask verify
 
 You do not need the board. The host simulation and the on-target fitness tests
 are how this firmware is developed, so a laptop and a sibling checkout of
-[soul-audio-core](https://github.com/soulaudio/soul-audio-core) are enough.
+[soul-audio-core](https://github.com/soulaudio/core) are enough.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup and the rules CI enforces
 (no `unsafe` on the embedded path, a hard Cortex-M7 stack budget, no allocator on

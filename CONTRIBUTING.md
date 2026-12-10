@@ -20,12 +20,12 @@ Bluetooth A2DP is the main one, and the README says why.
 
 ## Getting set up
 
-`dap/` path-depends on the sibling [soul-audio-core](https://github.com/soulaudio/soul-audio-core)
+`dap/` path-depends on the sibling [soul-audio-core](https://github.com/soulaudio/core)
 repository, checked out next to this one:
 
 ```sh
 git clone https://github.com/soulaudio/listener
-git clone https://github.com/soulaudio/soul-audio-core   # sibling, not nested
+git clone https://github.com/soulaudio/core   # sibling, not nested
 ```
 
 Then the three workspaces, per [README.md](README.md#quick-start):

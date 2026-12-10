@@ -793,7 +793,7 @@ jobs:
       - name: Report pin vs soul-audio-core main
         run: |
           PIN=$(grep -vE '^[[:space:]]*#|^[[:space:]]*$' .github/soul-audio-core.pin | head -1 | tr -d '[:space:]')
-          MAIN=$(git ls-remote https://github.com/soulaudio/soul-audio-core refs/heads/main | cut -f1)
+          MAIN=$(git ls-remote https://github.com/soulaudio/core refs/heads/main | cut -f1)
           {
             echo "### soul-audio-core pin"
             echo "- pinned (CI builds against): \`$PIN\`"
@@ -803,7 +803,7 @@ jobs:
             echo "- status: up to date ✅" >> "$GITHUB_STEP_SUMMARY"
             echo "soul-audio-core pin is up to date with main."
           else
-            echo "- status: **behind main** — compare https://github.com/soulaudio/soul-audio-core/compare/$PIN...$MAIN" >> "$GITHUB_STEP_SUMMARY"
+            echo "- status: **behind main** — compare https://github.com/soulaudio/core/compare/$PIN...$MAIN" >> "$GITHUB_STEP_SUMMARY"
             echo "::warning title=soul-audio-core pin is behind main::Pinned $PIN; main is $MAIN. Bump deliberately via tools/soul-audio-core-pin.sh --latest after re-verifying the dap build. Informational only — does not fail CI."
           fi
 
