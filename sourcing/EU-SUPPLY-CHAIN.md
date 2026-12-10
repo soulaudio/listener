@@ -1,4 +1,4 @@
-# soul-listener — Full EU supply chain
+# Soul Audio Listener — Full EU supply chain
 
 **Date:** 2026-11-21 · **Buyer:** SK s.r.o., **delivery to Czechia** · **Prices:** Nov 2026, **net / ex-VAT**, EUR.
 **Proposal:** source the entire project — **product + dev kit — inside the EU**, so every order is intra-EU **reverse-charge (0% VAT, net = cost)** with **zero customs, zero duty, zero courier handling**. Exactly **one** part cannot be EU-sourced (the Cirrus CS43131 DAC) — handled cleanly below.

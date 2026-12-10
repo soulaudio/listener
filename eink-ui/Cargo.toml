@@ -9,7 +9,7 @@ edition = "2021"
 rust-version = "1.75"
 license = "MIT OR Apache-2.0"
 description = "A no_std, embedded-graphics-native, immediate-mode UI toolkit specialized for e-ink displays."
-repository = "https://github.com/yourusername/soulaudio-dap"
+repository = "https://github.com/soulaudio/listener"
 publish = false
 
 # ---------------------------------------------------------------------------

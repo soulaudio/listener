@@ -27,7 +27,7 @@ use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
 #[command(name = "xtask")]
-#[command(about = "SoulAudio DAP development tasks", long_about = None)]
+#[command(about = "Soul Audio Listener development tasks", long_about = None)]
 #[command(version)]
 struct Cli {
     #[command(subcommand)]

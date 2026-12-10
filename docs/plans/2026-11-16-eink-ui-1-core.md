@@ -5,7 +5,7 @@
 
 **Goal:** Stand up the standalone `eink-ui` crate with its core immediate-mode model (`Widget` trait + `Constraints`/`Size`), the Tailwind-like `Theme`/tokens, `Text` + `Container`, and a host golden-test harness — then the flexbox `Row`/`Col`/`Stack`/`Spacer` engine. All no_std + no-alloc, rendering to any `DrawTarget<Color=Gray4>`.
 
-**Architecture:** A top-level `eink-ui/` crate (its own workspace, so it lifts out to a separate repo with a `git mv`). Depends on **only** `embedded-graphics` + `heapless`, with optional `alloc`/`std` features. Zero soul-listener coupling.
+**Architecture:** A top-level `eink-ui/` crate (its own workspace, so it lifts out to a separate repo with a `git mv`). Depends on **only** `embedded-graphics` + `heapless`, with optional `alloc`/`std` features. Zero Soul Audio Listener coupling.
 
 **Tech Stack:** Rust `#![no_std]` `#![forbid(unsafe_code)]`, `embedded-graphics` 0.8, `heapless`, `image` (host test feature only).
 
@@ -61,4 +61,4 @@
 
 ## Deliverable
 
-A standalone `eink-ui` crate: the immediate-mode `Widget` model, Tailwind-like `Theme`/tokens, `Text`/`Container`, a **working flexbox engine** (the thing v1 lacked — children get real positions), and a golden-image test harness — no_std, no-alloc, host + thumbv7em, zero soul-listener coupling. Next: **ui-2** (Label/Button/ProgressBar/Icon/List), then **ui-3** (dirty-region refresh), then **ui-4** (adopt in soul-listener, delete v1 eink).
+A standalone `eink-ui` crate: the immediate-mode `Widget` model, Tailwind-like `Theme`/tokens, `Text`/`Container`, a **working flexbox engine** (the thing v1 lacked — children get real positions), and a golden-image test harness — no_std, no-alloc, host + thumbv7em, zero Soul Audio Listener coupling. Next: **ui-2** (Label/Button/ProgressBar/Icon/List), then **ui-3** (dirty-region refresh), then **ui-4** (adopt in Soul Audio Listener, delete v1 eink).

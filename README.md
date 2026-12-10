@@ -4,10 +4,10 @@
      works in fingerprint-resistant browsers (LibreWolf, Tor) that force
      prefers-color-scheme to light. Same-repo images are proxied, so no muted tile. The
      marks are pre-sized (markdown can't resize); the source lives in soul-player-ng. -->
-![Soul Listener](docs/soul-mark-dark.png#gh-dark-mode-only)
-![Soul Listener](docs/soul-mark-light.png#gh-light-mode-only)
+![Soul Audio Listener](docs/soul-mark-dark.png#gh-dark-mode-only)
+![Soul Audio Listener](docs/soul-mark-light.png#gh-light-mode-only)
 
-# Soul Listener
+# Soul Audio Listener
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2021-orange.svg)](https://www.rust-lang.org)

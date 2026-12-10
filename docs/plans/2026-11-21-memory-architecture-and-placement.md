@@ -90,7 +90,7 @@ statement is "844 of 1024 linked today, with 286 KiB of forecast ahead".
 | Tangara | ESP32 | 4 MB PSRAM | streams from SD; explicitly never holds a whole track |
 | Daisy Seed | **STM32H750** | 128 KB DTCM + 512 KB AXI + **64 MB SDRAM** | pre-allocated arenas, no heap; DTCM for small hot data; SDRAM for anything large |
 | Teensy 4.x | i.MXRT M7 | **1 MB, no external RAM** | fixed pool of 128-sample blocks; **32-byte-aligned DMA buffers, sizes rounded to 32 B** |
-| **soul-listener** | **H7A3** | **1152 KB, no external RAM** | one resident decoder + output ring + shared scratch |
+| **Soul Audio Listener** | **H7A3** | **1152 KB, no external RAM** | one resident decoder + output ring + shared scratch |
 
 Four conclusions:
 
@@ -464,7 +464,7 @@ step that exercises the change.
 > section describes is exactly why the bump and the ratchet were separate
 > commits.
 
-soul-listener's CI builds the **pinned** soul-audio-core, which does not contain
+Soul Audio Listener's CI builds the **pinned** soul-audio-core, which does not contain
 this change, so the current ratchet budgets (`DYNAMIC_STACK_BUDGET_KIB` 384,
 `DYNAMIC_TICK_BUDGET_KIB` 480) must stay as they are. Tightening them now would
 make CI fail against the pin. The order is:
@@ -637,7 +637,7 @@ Bluetooth: [Microchip BM83 datasheet](https://ww1.microchip.com/downloads/en/Dev
 ## 12. Pin bumped to the AAC-gated rev (2026-11-22)
 
 `main` moved while this analysis was in flight:
-[#41](https://github.com/soulaudio/soul-listener/pull/41) bumped
+[#41](https://github.com/soulaudio/listener/pull/41) bumped
 `.github/soul-audio-core.pin` `8d8e4e0` → `9cf69fd` and **dropped AAC from the
 DAP firmware** — upstream now patent-gates it behind an `aac` cargo feature which
 this firmware does not enable.

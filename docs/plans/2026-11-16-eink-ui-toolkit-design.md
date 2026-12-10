@@ -2,11 +2,11 @@
 
 **Date:** 2026-11-16
 **Status:** Draft for review
-**Context:** Replaces soul-listener's half-baked v1 eink toolkit (its flexbox discarded child positions; `Label` was `&'static str`-only) with a proper, standalone, publishable library. soul-listener becomes a consumer.
+**Context:** Replaces Soul Audio Listener's half-baked v1 eink toolkit (its flexbox discarded child positions; `Label` was `&'static str`-only) with a proper, standalone, publishable library. Soul Audio Listener becomes a consumer.
 
 ## 1. Vision
 
-A **no_std, `embedded-graphics`-native, immediate-mode UI toolkit specialized for e-ink** — as expressive as CSS/Tailwind for layout + styling, but with zero heap by default. The embedded-Rust gap is real: `embedded-layout` has no true flex or styling; `egui`/`Slint`/`LVGL` are std/alloc-heavy or C-codegen and not e-ink-aware. **Hard separation:** depends on *only* `embedded-graphics` + `heapless` (+ optional `alloc`), knows nothing about soul-listener, and is extractable to its own repo + crates.io.
+A **no_std, `embedded-graphics`-native, immediate-mode UI toolkit specialized for e-ink** — as expressive as CSS/Tailwind for layout + styling, but with zero heap by default. The embedded-Rust gap is real: `embedded-layout` has no true flex or styling; `egui`/`Slint`/`LVGL` are std/alloc-heavy or C-codegen and not e-ink-aware. **Hard separation:** depends on *only* `embedded-graphics` + `heapless` (+ optional `alloc`), knows nothing about Soul Audio Listener, and is extractable to its own repo + crates.io.
 
 Working crate name: **`eink-ui`** (alternatives to decide at review: `quill`, `slate`, `graphein`). Lives in-repo at `eink-ui/` (its own crate), consumed by `dap-core`'s screens.
 
@@ -46,20 +46,20 @@ What makes it an *e-ink* toolkit, not generic:
 - **`Gray4`** throughout (4-gray), with the color-role system tuned for e-ink contrast.
 - **Dirty-region tracking** — the renderer records the bounding box of what changed vs the last frame, so the driver can do a **partial refresh** of just that region (e-ink's key perf feature). v1 ships region-granular (whole-widget bounding boxes); per-pixel diff is a later refinement.
 - **Refresh hints** — widgets/screens can request `Full` (ghost-clear) vs `Partial` refresh; a periodic full refresh to clear ghosting is a caller policy the toolkit surfaces.
-- Everything renders to any `DrawTarget<Color = Gray4>` — the same code hits soul-listener's `SimDisplay` (host) and the real SSD1677 panel.
+- Everything renders to any `DrawTarget<Color = Gray4>` — the same code hits Soul Audio Listener's `SimDisplay` (host) and the real SSD1677 panel.
 
 ## 7. Testing (reusable crate standard)
 
-`eink-ui` has its own host test suite: render widgets/layouts to an in-memory `Gray4` framebuffer and assert via **golden images** (a tiny framebuffer+PNG helper, gated behind a `std`/test feature) + structural assertions (measured sizes, computed child rects). This is the toolkit's own proof, independent of soul-listener.
+`eink-ui` has its own host test suite: render widgets/layouts to an in-memory `Gray4` framebuffer and assert via **golden images** (a tiny framebuffer+PNG helper, gated behind a `std`/test feature) + structural assertions (measured sizes, computed child rects). This is the toolkit's own proof, independent of Soul Audio Listener.
 
 ## 8. Hard-separation guarantees
 
-- `eink-ui/Cargo.toml` deps: `embedded-graphics`, `heapless`; optional `alloc` + `std` (test/PNG) features. **Nothing else**, and nothing soul-listener.
-- A dependency-boundary test (in soul-listener CI) fails if `eink-ui` ever gains a `dap`/soul dependency.
+- `eink-ui/Cargo.toml` deps: `embedded-graphics`, `heapless`; optional `alloc` + `std` (test/PNG) features. **Nothing else**, and nothing Soul Audio Listener.
+- A dependency-boundary test (in Soul Audio Listener CI) fails if `eink-ui` ever gains a `dap`/soul dependency.
 - Public API documented with examples; `#![no_std]`, `#![forbid(unsafe_code)]`.
 - Extraction path: `git mv eink-ui <new-repo>` + publish — nothing in it references the monorepo.
 
-## 9. soul-listener adoption (closes the debt)
+## 9. Soul Audio Listener adoption (closes the debt)
 
 Rewrite `dap-core`'s `now_playing` screen to use `eink-ui` (replacing the raw-`embedded-graphics` hand-placement), proving the API on a real screen and deleting the "half-baked toolkit" finding. The v1 `crates/eink/*` become dead and are removed (a later cleanup), except `eink-specs` panel data if still useful and the SSD1677 driver (salvaged for the board adapter).
 
@@ -68,7 +68,7 @@ Rewrite `dap-core`'s `now_playing` screen to use `eink-ui` (replacing the raw-`e
 1. **ui-1 — core:** the crate, `Widget`/`Constraints`/`Size`, the flexbox `Row`/`Col`/`Stack`/`Spacer` + the layout algorithm, `Theme` + tokens, and `Text`/`Container` — with golden tests for layout.
 2. **ui-2 — widgets:** `Label`/`Button`/`ProgressBar`/`Icon`/`List` + more golden tests.
 3. **ui-3 — e-ink layer:** dirty-region tracking + refresh hints.
-4. **ui-4 — adopt:** rewrite soul-listener's Now-Playing (and later Browse) on `eink-ui`; add the dep-boundary CI test; remove the dead v1 eink crates.
+4. **ui-4 — adopt:** rewrite Soul Audio Listener's Now-Playing (and later Browse) on `eink-ui`; add the dep-boundary CI test; remove the dead v1 eink crates.
 
 ## 11. Out of scope (v1)
 

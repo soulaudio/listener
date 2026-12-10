@@ -5,7 +5,7 @@
 Please report security issues **privately**, not via public issues or PRs.
 
 - Email: sebastian.stupak@pm.me
-- Or open a GitHub [private vulnerability report](https://github.com/soulaudio/soul-listener/security/advisories/new).
+- Or open a GitHub [private vulnerability report](https://github.com/soulaudio/listener/security/advisories/new).
 
 Include a description, the affected revision, and reproduction steps. Say whether
 it reproduces in `dap-sim` or needs the board. We aim to acknowledge within a few

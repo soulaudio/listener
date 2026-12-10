@@ -1,6 +1,6 @@
 # Firmware self-improving loop — roadmap to a continuously-validated, hardware-free DAP
 
-> The long-term plan for getting the SoulAudio DAP firmware "truly working well"
+> The long-term plan for getting the Soul Audio Listener firmware "truly working well"
 > **before hardware exists**, via repeated self-improving loops (research best
 > practices → build/measure → evaluate → improve → iterate), with CI gates that
 > accumulate so each gain stays locked in. Target: STM32H7A3ZI, on-chip SRAM

@@ -1,4 +1,4 @@
-# soul-listener — Logic Layer + Headless Hardware Simulation — Design Spec
+# Soul Audio Listener — Logic Layer + Headless Hardware Simulation — Design Spec
 
 **Date:** 2026-11-16
 **Status:** Draft for review

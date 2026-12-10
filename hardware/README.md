@@ -1,8 +1,8 @@
-# Hardware Design — SoulAudio DAP
+# Hardware Design — Soul Audio Listener
 
 ## Overview
 
-The SoulAudio DAP hardware is written in **[Atopile](https://atopile.io) v0.12.5+**,
+The Soul Audio Listener hardware is written in **[Atopile](https://atopile.io) v0.12.5+**,
 a code-first PCB DSL. `.ato` files compile to KiCad projects and run
 design-rule assertions during CI — no manual ERC click-through required.
 

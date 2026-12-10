@@ -24,7 +24,7 @@ Bluetooth A2DP is the main one, and the README says why.
 repository, checked out next to this one:
 
 ```sh
-git clone https://github.com/soulaudio/soul-listener
+git clone https://github.com/soulaudio/listener
 git clone https://github.com/soulaudio/soul-audio-core   # sibling, not nested
 ```
 

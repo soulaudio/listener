@@ -1,6 +1,6 @@
 # soul-audio-core pinning, releases & freezing — decision + migration plan
 
-> Decision record for how the firmware (`soulaudio/soul-listener`, the `dap/`
+> Decision record for how the firmware (`soulaudio/listener`, the `dap/`
 > workspace) depends on the co-developed library (`soulaudio/soul-audio-core`):
 > how builds are frozen/reproducible, how releases are cut, and how local
 > side-by-side editing is preserved. Supersedes the `.github/soul-audio-core.pin`

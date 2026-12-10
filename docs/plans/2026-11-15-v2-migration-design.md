@@ -1,4 +1,4 @@
-# soul-listener v2 Migration — Design Spec
+# Soul Audio Listener v2 Migration — Design Spec
 
 **Date:** 2026-11-15
 **Status:** Draft for review

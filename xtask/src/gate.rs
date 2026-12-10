@@ -1,6 +1,6 @@
 //! Format/lint/test gating for lefthook (`pre-commit` / `pre-push`) and CI.
 //!
-//! soul-listener has three workspaces (see the root `Cargo.toml`'s
+//! Soul Audio Listener has three workspaces (see the root `Cargo.toml`'s
 //! `workspace.exclude` comment for why they can't share one `Cargo.lock`):
 //!
 //! - the ROOT workspace: after the v1 Embassy-0.1 firmware stack was retired it

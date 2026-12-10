@@ -1,4 +1,4 @@
-# soul-listener — Dev-supply sourcing (firmware bring-up rig)
+# Soul Audio Listener — Dev-supply sourcing (firmware bring-up rig)
 
 **Date:** 2026-11-21 (links re-validated 2026-11-22) · **Prices:** net / ex-VAT, EUR unless noted · **Buyer:** SK s.r.o., **delivery to Czechia** (intra-EU reverse-charge).
 **Purpose:** a bench rig to develop/validate firmware (SD/FAT + `.soulidx`, e-ink SSD1677 SPI + partial refresh, USB-DAC/MSC, scroll-wheel UX, audio I²S plumbing) **before the custom PCB exists.** Not the product — doesn't go in the enclosure.

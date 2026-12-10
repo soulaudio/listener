@@ -1,4 +1,4 @@
-# soul-listener — Licensing / IP surface & how others work around it
+# Soul Audio Listener — Licensing / IP surface & how others work around it
 
 **Date:** 2026-11-18
 **Scope:** Every licensing / patent / trademark exposure for a small-batch, EU-based, **open-source** hi-res DAP, what *we* do about each, and **how other players (open-source projects, commercial DAPs, open-hardware businesses) work around it.**
@@ -65,7 +65,7 @@ AAC is not only a *device* concern: the **full AAC decoder lives in `soul-audio-
 **Where the obligation lands (per target):**
 - **`soul-audio-core`** (library) — ships no "units", so it doesn't itself owe the fee, but with no opt-out it was the **uncontrolled vector**: every downstream product compiled AAC in.
 - **`soul-player-ng`** (distributed desktop app) — **this is where the fee attaches**: each distributed copy of `soul-player-rune.exe` with a bundled AAC decoder is a Via LA "unit".
-- **firmware** (`soul-listener-gh`) — each *device* shipping AAC-LC is a unit.
+- **firmware** (`listener-gh`) — each *device* shipping AAC-LC is a unit.
 
 **Fix (implemented 2026-11): an opt-in `aac` cargo feature in `soul-audio-core`.**
 - `aac = []`, **default OFF** — gates the decoder (`formats/aac`, `AnyDecoder::Aac` + arms, the construction sites → graceful `DecodeError::Unsupported` when off, the AAC-in-MKV arm, AAC tests). The container *parsers* stay (they're not the patented codec).
@@ -74,7 +74,7 @@ AAC is not only a *device* concern: the **full AAC decoder lives in `soul-audio-
 
 **Enforcement (arch tests — never re-add AAC):**
 - `soul-player-ng/crates/soul-player-backend/tests/architecture.rs` — `cargo metadata` scan asserting `soul-audio-core` is **not** resolved with the `aac` feature.
-- `soul-listener-gh/dap/arch-tests/tests/aac_license.rs` — asserts `soul_audio_core::AAC_ENABLED == false`.
+- `listener-gh/dap/arch-tests/tests/aac_license.rs` — asserts `soul_audio_core::AAC_ENABLED == false`.
 - Both test messages cite the **$15k + $0.98/unit** cost and link back to this document.
 
 ## 6. Locked decisions & a CE-framing correction (2026-11-19)
@@ -84,7 +84,7 @@ AAC is not only a *device* concern: the **full AAC decoder lives in `soul-audio-
 - **Bluetooth → pre-certified module** (Feasycom FSC-BT1035 / QCC3056) *if/when* populated — inherits the module's RED/FCC/BQB radio certs (no radio re-test); still owes a Bluetooth SIG end-product Declaration (~$5k) + a plastic antenna window. **Shipped v1 stays wired-only (BT DNP) → none of that applies.**
 - **DAC → Cirrus CS43131** (see `2026-11-18-dac-amp-selection.md`) — the one non-EU-domestic active part (Mouser/Digi-Key); warm-voiceable via its selectable digital filters (Slow Roll-Off / Apodizing).
 
-**CE-framing correction (supersedes spec §12):** a **wired-only** soul-listener has **no radio**, so it falls under the **EMC Directive (2014/30/EU) — NOT the RED.** RED (2014/53/EU) applies *only* when BT/WiFi is populated; LVD doesn't apply (5 V/battery, below scope). So shipped wired-only v1 = **one EMC lab test (EN 55032/55035, ~€3–6k, self-declared Module A) + RoHS/REACH self-declaration + WEEE / EU-Battery-Reg registration (~€300–500/yr)**. Populating BT flips it to RED (+ host EMC/radiated test + SIG Declaration + antenna window). Precedent: **Tangara did exactly this** — CE + FCC + a lab EMC test + an FCC filing — even with a pre-certified ESP32 module (a pre-cert module is "not a get-out-of-jail-free card"; the end product still tests). ([Tangara FCC update](https://www.crowdsupply.com/cool-tech-zone/tangara/updates/fcc-filing-user-manuals-and-case-manufacturing) · [Crowd Supply CE guide](https://www.crowdsupply.com/guide/about-ce-certification))
+**CE-framing correction (supersedes spec §12):** a **wired-only** Soul Audio Listener has **no radio**, so it falls under the **EMC Directive (2014/30/EU) — NOT the RED.** RED (2014/53/EU) applies *only* when BT/WiFi is populated; LVD doesn't apply (5 V/battery, below scope). So shipped wired-only v1 = **one EMC lab test (EN 55032/55035, ~€3–6k, self-declared Module A) + RoHS/REACH self-declaration + WEEE / EU-Battery-Reg registration (~€300–500/yr)**. Populating BT flips it to RED (+ host EMC/radiated test + SIG Declaration + antenna window). Precedent: **Tangara did exactly this** — CE + FCC + a lab EMC test + an FCC filing — even with a pre-certified ESP32 module (a pre-cert module is "not a get-out-of-jail-free card"; the end product still tests). ([Tangara FCC update](https://www.crowdsupply.com/cool-tech-zone/tangara/updates/fcc-filing-user-manuals-and-case-manufacturing) · [Crowd Supply CE guide](https://www.crowdsupply.com/guide/about-ce-certification))
 
 ## Sources
 - MP3 patent expiry (2017); Microsoft exFAT-to-Linux-kernel (Linux 5.4, 2019); MQA bankruptcy (2023, Lenbrook).
