@@ -108,7 +108,7 @@ CI jobs live in `.github/workflows/ci.yml`; the two QEMU gates share one job
 ## 5. How to run it (cross-device setup)
 
 ### Repo layout
-- Main repo: `soul-listener` (this repo). Three Cargo workspaces: root (fmt-only),
+- Main repo: `listener` (this repo). Three Cargo workspaces: root (fmt-only),
   `dap/` (firmware), `eink-ui/`. Plus the standalone `tools/mcu-stackprobe/`.
 - **Sibling repo**: `soul-audio-core` must be checked out **next to** this repo
   (`../soul-audio-core`), path-dep'd by `dap/` and `tools/mcu-stackprobe/`.
@@ -172,5 +172,5 @@ bash tools/mcu-stackprobe/check-tick-qemu.sh       # whole tick   (budget 480)
    by real drivers one at a time; `sleep_ma` gets a bench measurement (#36),
    which de-risks the whole runtime estimate.
 
-Everything above is reproducible from a fresh clone of `soul-listener` +
+Everything above is reproducible from a fresh clone of `listener` +
 `soul-audio-core` as siblings — no hidden local state.
