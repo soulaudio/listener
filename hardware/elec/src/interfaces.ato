@@ -1,4 +1,4 @@
-# Common bus interface types used across SoulAudio DAP modules.
+# Common bus interface types used across Soul Audio Listener modules.
 #
 # These extend the built-in Atopile interfaces (Electrical, ElectricPower,
 # ElectricSignal, ElectricLogic) with project-specific multi-signal buses.

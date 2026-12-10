@@ -68,7 +68,7 @@ authors = ["Your Name <you@example.com>"]
 edition = "2021"
 rust-version = "1.75"  # MSRV: Embassy requires ~1.75+; pin to prevent silent toolchain breakage
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/yourusername/soulaudio-dap"
+repository = "https://github.com/soulaudio/listener"
 
 [workspace.dependencies]
 # PINNED: embassy crates have frequent breaking changes.

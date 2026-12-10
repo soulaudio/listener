@@ -1,6 +1,6 @@
 # Standalone build config for the mcu-stackprobe harness.
 #
-# This directory is still physically under soul-listener-gh/, so cargo's
+# This directory is still physically under listener-gh/, so cargo's
 # .cargo/config.toml discovery (a directory walk, independent of workspace
 # boundaries) still finds and merges the repo root's .cargo/config.toml. Two
 # of its settings for this target are inherited and must be dealt with:

@@ -18,7 +18,7 @@ cargo dev
 **Expected output:**
 ```
 ═══════════════════════════════════════════
-    🎵 SoulAudio DAP - Development Mode
+    🎵 Soul Audio Listener - Development Mode
 ═══════════════════════════════════════════
 
 🚀 Starting hot-reload development mode
@@ -90,7 +90,7 @@ probe-rs attach --chip STM32H743ZITx
    Connecting to probe...
 ✓ Flash successful in 3.21s
 
-🎵 SoulAudio DAP is running on hardware!
+🎵 Soul Audio Listener is running on hardware!
    Use 'probe-rs attach --chip STM32H743ZITx' to view RTT logs
 ```
 
@@ -479,7 +479,7 @@ No environment variables currently supported. All configuration is via command-l
 
 ## Summary
 
-The xtask commands streamline the SoulAudio DAP development workflow:
+The xtask commands streamline the Soul Audio Listener development workflow:
 
 - **`cargo dev`** - Fast iteration with hot-reload
 - **`cargo flash`** - Easy hardware deployment

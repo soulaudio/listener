@@ -200,7 +200,7 @@ cargo run --example display_emulator_test -p firmware --features emulator
 ```bash
 $ cargo dev
 ═══════════════════════════════════════════
-    🎵 SoulAudio DAP - Development Mode
+    🎵 Soul Audio Listener - Development Mode
 ═══════════════════════════════════════════
 
 🚀 Starting hot-reload development mode
@@ -224,7 +224,7 @@ $ cargo flash --release
 📡 Flashing to STM32H7...
 ✓ Flash successful in 3.21s
 
-🎵 SoulAudio DAP is running on hardware!
+🎵 Soul Audio Listener is running on hardware!
 ```
 
 ### Example 3: Run Checks
@@ -250,7 +250,7 @@ $ cargo run -p xtask -- check
 
 ## Version
 
-xtask v0.1.0 - SoulAudio DAP Development Tools
+xtask v0.1.0 - Soul Audio Listener Development Tools
 
 ---
 

@@ -132,7 +132,7 @@ pub const DATASHEET_RUN_UA_PER_MHZ_BEST: f32 = 120.0;
 
 /// Single-cell battery capacity, mAh — the actual pack this DAP sources: the
 /// **Akyga LP623255** (AKY0646), a 3.7 V Li-Po pouch, **1100 mAh / 4.07 Wh**,
-/// 6.2 × 32 × 55 mm (akyga.com; see soul-listener `sourcing/`). Earlier revisions
+/// 6.2 × 32 × 55 mm (akyga.com; see Soul Audio Listener `sourcing/`). Earlier revisions
 /// of this model used a generic 2000 mAh placeholder, which over-estimated runtime
 /// by ~82 %; this is the real pack. Change this one `const` for a different cell.
 pub const DEFAULT_BATTERY_MAH: f32 = 1100.0;
@@ -148,7 +148,7 @@ pub const DEFAULT_BATTERY_MAH: f32 = 1100.0;
 // with bench-measured figures once `board-h7a3` + the analog section exist.
 
 /// Cirrus **CS43131** (the selected integrated DAC + ground-centered Class-H amp —
-/// see soul-listener `docs/research/2026-11-18-dac-amp-selection.md` §1–2) playback
+/// see Soul Audio Listener `docs/research/2026-11-18-dac-amp-selection.md` §1–2) playback
 /// current at the battery rail. Cirrus DS1155F2: operational power **6.25–40.2 mW**
 /// (Class-H, no separate HV rail), **576 µA** standby, and a 32 Ω-load playback
 /// condition summing ~26 mA across its internal rails. For the integrated

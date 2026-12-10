@@ -2,7 +2,7 @@
 
 ## Overview
 
-The SoulAudio DAP mechanical design prioritizes:
+The Soul Audio Listener mechanical design prioritizes:
 - Premium feel and aesthetics
 - Durability for daily use
 - Easy assembly and serviceability

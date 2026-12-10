@@ -232,7 +232,7 @@ None - this is the initial release.
 
 ## Contributors
 
-Initial implementation: SoulAudio DAP Team
+Initial implementation: Soul Audio Listener Team
 
 ## License
 
@@ -240,4 +240,4 @@ Same as parent project: MIT OR Apache-2.0
 
 ---
 
-**Note:** This changelog tracks changes to the xtask development tools specifically, not the main SoulAudio DAP firmware.
+**Note:** This changelog tracks changes to the xtask development tools specifically, not the main Soul Audio Listener firmware.

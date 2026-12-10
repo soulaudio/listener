@@ -7,7 +7,7 @@ publish = false
 
 # A standalone workspace of one — like dap/Cargo.toml and eink-ui/Cargo.toml —
 # so this crate has its OWN Cargo.lock and never becomes a member of the
-# soul-listener-gh root workspace. (It still inherits the root's
+# listener-gh root workspace. (It still inherits the root's
 # .cargo/config.toml via directory-walk discovery, which is a separate
 # mechanism from workspace membership — see .cargo/config.toml's comment for
 # why `linker` is explicitly overridden there.)
@@ -48,7 +48,7 @@ bench = false
 
 [dependencies]
 # Sibling repo D:/dev/soulaudio/soul-audio-core, three levels up from this
-# file (tools/mcu-stackprobe/Cargo.toml -> tools/ -> soul-listener-gh/ ->
+# file (tools/mcu-stackprobe/Cargo.toml -> tools/ -> listener-gh/ ->
 # soulaudio/). embedded-profile: the stereo DAP target profile (drops the
 # surround-Opus AnyDecoder variant) — see dap/Cargo.toml's workspace.dependencies
 # comment for the full rationale; mirrored here since this harness measures

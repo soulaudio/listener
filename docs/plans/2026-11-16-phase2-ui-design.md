@@ -1,4 +1,4 @@
-# soul-listener — UI Phase Design Spec (e-ink, headless-first)
+# Soul Audio Listener — UI Phase Design Spec (e-ink, headless-first)
 
 **Date:** 2026-11-16
 **Status:** Draft for review

@@ -1,4 +1,4 @@
-# soul-listener — EU / Czechia–Slovakia Sourcing Plan (qty 1 prototype)
+# Soul Audio Listener — EU / Czechia–Slovakia Sourcing Plan (qty 1 prototype)
 
 **Date:** 2026-11-18 · **Prices valid:** November 2026 · **Currency:** EUR, **net / ex‑VAT**
 **Scope:** Core shipped electronics (wired‑only product), **quantity 1** (one hand‑built prototype).
