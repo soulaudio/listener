@@ -1,4 +1,4 @@
-# Hardware CI — SoulAudio DAP (Atopile ERC validation)
+# Hardware CI - Soul Audio Listener (Atopile ERC validation)
 #
 # Validates the Atopile hardware design on every push/PR to main.
 # Runs `ato check` against the check-only build target, which executes all
@@ -16,7 +16,7 @@
 #   atopile/setup-atopile     v1.8     a44779655197de0f408861581669f09b2145bc33
 #   actions/upload-artifact   v4.6.2   ea165f8d65b6e75b540449e92b4886f43607fa02
 
-name: Hardware
+name: CI - Hardware
 
 # KNOWN BROKEN (2026-11-22), and not because of anything in this repo.
 #
@@ -58,7 +58,7 @@ on:
       - 'hardware/elec/**'
       - 'hardware/ato.yaml'
       - 'hardware/ato-lock.yaml'
-      - '.github/workflows/hardware.yml'
+      - '.github/workflows/ci-hardware.yml'
   pull_request:
     branches: [main]
     paths:
@@ -71,7 +71,7 @@ on:
       - 'hardware/elec/**'
       - 'hardware/ato.yaml'
       - 'hardware/ato-lock.yaml'
-      - '.github/workflows/hardware.yml'
+      - '.github/workflows/ci-hardware.yml'
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -378,7 +378,7 @@ jobs:
         run: ato build --build bom-only
 
       - name: Upload BOM artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: bom-${{ github.sha }}
           path: hardware/build/
