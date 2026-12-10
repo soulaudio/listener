@@ -1,4 +1,13 @@
-# Soul Listener
+<!-- Theme-aware Soul Audio mark via GitHub's #gh-*-mode-only fragments on same-repo
+     (markdown) images: GitHub wraps each in an <a href="...#gh-*-mode-only"> and hides
+     the non-matching one with CSS keyed on its OWN theme (data-color-mode), so it also
+     works in fingerprint-resistant browsers (LibreWolf, Tor) that force
+     prefers-color-scheme to light. Same-repo images are proxied, so no muted tile. The
+     marks are pre-sized (markdown can't resize); the source lives in soul-player-ng. -->
+![Soul Audio Listener](docs/soul-mark-dark.png#gh-dark-mode-only)
+![Soul Audio Listener](docs/soul-mark-light.png#gh-light-mode-only)
+
+# Soul Audio Listener
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2021-orange.svg)](https://www.rust-lang.org)
@@ -66,6 +75,16 @@ cd eink-ui && cargo test --features std
 # The full pre-push gate (fmt + clippy + build + test across all workspaces):
 cargo xtask verify
 ```
+
+## Contributing
+
+You do not need the board. The host simulation and the on-target fitness tests
+are how this firmware is developed, so a laptop and a sibling checkout of
+[soul-audio-core](https://github.com/soulaudio/soul-audio-core) are enough.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the setup and the rules CI enforces
+(no `unsafe` on the embedded path, a hard Cortex-M7 stack budget, no allocator on
+the audio path). Security issues go to [SECURITY.md](SECURITY.md), privately.
 
 ## License
 

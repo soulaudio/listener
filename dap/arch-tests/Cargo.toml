@@ -11,6 +11,10 @@ soul-audio-engine = { workspace = true }
 soul-audio-index = { workspace = true }
 # This workspace member (dap-core), for the `AudioPlayer`/`App` size guards.
 dap-core = { path = "../core" }
+# hw_spec_bridge.rs: the firmware constants must agree with THE spec.
+dap-hw-spec = { path = "../hw-spec" }
+# sourcing_snapshot.rs: parses the committed BOM sourcing snapshot.
+serde_json = "1"
 # For the `App` size guard's `StubDisplay` test double (`dap_core::display`'s
 # `Display` port is `DrawTarget<Color = Gray4> + EinkRefresh`). Same version
 # dap-sim already pins (dap/sim/Cargo.toml).

@@ -1,4 +1,4 @@
-# Top-level SoulAudio DAP board
+# Top-level Soul Audio Listener board
 #
 # Wires all sub-modules together and enforces cross-module electrical rules.
 # This is the entry point referenced by ato.yaml: "entry: main.ato:SoulAudioDAP"
@@ -32,7 +32,7 @@ from "clock.ato"     import HseClock
 
 module SoulAudioDAP:
     """
-    SoulAudio DAP — complete board netlist.
+    Soul Audio Listener — complete board netlist.
     Connects MCU, audio chain, power management, display, BLE, memory, and input.
     """
 

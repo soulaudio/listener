@@ -1,7 +1,7 @@
-# CI — SoulAudio DAP (Embedded Rust)
+# CI - Soul Audio Listener (Embedded Rust)
 #
 # Badge URL (add to README.md):
-#   [![CI](https://github.com/yourusername/soulaudio-dap/actions/workflows/ci.yml/badge.svg)](https://github.com/yourusername/soulaudio-dap/actions/workflows/ci.yml)
+#   [![CI](https://github.com/soulaudio/listener/actions/workflows/ci-firmware.yml/badge.svg)](https://github.com/soulaudio/listener/actions/workflows/ci-firmware.yml)
 #
 # This repo has THREE Cargo workspaces (the root Cargo.toml `exclude`s dap/ and
 # eink-ui/ — see its comment for why they can't share one Cargo.lock). CI mirrors
@@ -34,14 +34,24 @@
 #   2. Get the commit SHA: git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>
 #   3. Update the SHA below and the version comment
 #
-# Current pins (as of 2026-02-20):
-#   actions/checkout          v4.2.2   11bd71901bbe5b1630ceea73d27597364c9af683
-#   Swatinem/rust-cache       v2.8.2   779680da715d629ac1d338a641029a2f4372abb5
+# Current pins (as of 2026-11-22):
+#   actions/checkout          v7.0.1   3d3c42e5aac5ba805825da76410c181273ba90b1
+#   Swatinem/rust-cache       v2.9.3   d1527c8f67ef9af357290475d4af4b0fab8f12e0
+#   actions/upload-artifact   v4.6.2   ea165f8d65b6e75b540449e92b4886f43607fa02
+#                                      (hardware.yml only; a v7.0.2 bump is open
+#                                       but cannot be validated — see below)
+#   atopile/setup-atopile     v1.8     a44779655197de0f408861581669f09b2145bc33
 #   dtolnay/rust-toolchain    @1.87    (pinned to a specific stable release for
 #                                       reproducible builds; update periodically
 #                                       to track new stable releases)
+#   dtolnay/rust-toolchain    @1.100.0 (the dynamic QEMU stack job only — its
+#                                       output is a GATED MEASUREMENT and the
+#                                       stack high-water depends on the compiler,
+#                                       so it must not float. Kept in step with
+#                                       tools/mcu-stackprobe/rust-toolchain.toml,
+#                                       which governs the probe builds.)
 
-name: CI
+name: CI - Firmware
 
 on:
   push:
@@ -63,7 +73,7 @@ jobs:
     name: Format
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - uses: dtolnay/rust-toolchain@1.87
         with:
@@ -91,7 +101,7 @@ jobs:
     name: cargo-deny
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # dap/ path-deps soul-audio-core as a repo sibling. Run cargo-deny NATIVELY
       # (not EmbarkStudios/cargo-deny-action, which runs in a Docker container that
@@ -103,7 +113,7 @@ jobs:
       # @stable: recent cargo-deny needs rustc >= 1.88.
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5  # v2.8.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
       - name: Install cargo-deny
         run: cargo install cargo-deny --locked
@@ -130,11 +140,11 @@ jobs:
     name: Architecture boundaries
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - uses: dtolnay/rust-toolchain@1.87
 
-      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5  # v2.8.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
       - name: epd-waveshare must not be in dependency graph
         run: |
@@ -191,7 +201,7 @@ jobs:
       run:
         working-directory: dap/board-h7a3
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # The dap workspace path-deps soul-audio-core as a repo sibling.
       - uses: ./.github/actions/checkout-soul-audio-core
@@ -202,7 +212,7 @@ jobs:
         with:
           targets: thumbv7em-none-eabihf
 
-      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5  # v2.8.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: "dap -> target"
 
@@ -237,7 +247,7 @@ jobs:
       run:
         working-directory: dap
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # `cargo fmt --all` loads the workspace manifest, which path-deps
       # soul-audio-core — it must exist on disk even for a format-only job.
@@ -268,7 +278,7 @@ jobs:
       run:
         working-directory: dap
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # The dap workspace path-deps soul-audio-core as a repo sibling.
       - uses: ./.github/actions/checkout-soul-audio-core
@@ -278,7 +288,7 @@ jobs:
           targets: thumbv7em-none-eabihf
           components: clippy
 
-      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5  # v2.8.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: "dap -> target"
 
@@ -311,14 +321,14 @@ jobs:
       run:
         working-directory: dap
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # The dap workspace path-deps soul-audio-core as a repo sibling.
       - uses: ./.github/actions/checkout-soul-audio-core
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5  # v2.8.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: "dap -> target"
 
@@ -345,7 +355,7 @@ jobs:
     name: forbid(unsafe_code) coverage
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Run the forbid-unsafe coverage gate
         run: bash tools/check-forbid-unsafe.sh
@@ -388,7 +398,7 @@ jobs:
     name: MCU stack budget (Cortex-M7, static)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # tools/mcu-stackprobe path-deps soul-audio-core as a repo sibling.
       - uses: ./.github/actions/checkout-soul-audio-core
@@ -398,7 +408,7 @@ jobs:
           targets: thumbv7em-none-eabihf
           components: llvm-tools-preview
 
-      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5  # v2.8.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: "tools/mcu-stackprobe -> target"
 
@@ -415,8 +425,8 @@ jobs:
   # mps2-an500` (a Cortex-M7 image) with guest-side stack-painting and measures how
   # far the stack ACTUALLY grew. tools/mcu-stackprobe/check-stack-qemu.sh gates the
   # worst transient across every exercised format against a regression-ratchet
-  # budget (DYNAMIC_STACK_BUDGET_KIB, default 384 KiB; current worst is the
-  # Matroska-FLAC episode at 297 KiB) AND the board's 592 KiB AXI-SRAM stack
+  # budget (DYNAMIC_STACK_BUDGET_KIB, default 256 KiB; current worst is the
+  # Matroska-FLAC episode at 219 KiB) AND the board's 592 KiB AXI-SRAM stack
   # headroom. A decoder/format change that balloons the real on-target stack fails
   # here, before hardware. (The static gate was wired long ago; QEMU was deferred
   # for needing a system package — `qemu-system-arm` — which this job apt-installs.)
@@ -429,16 +439,22 @@ jobs:
     name: MCU stack budget (Cortex-M7, dynamic/QEMU)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # tools/mcu-stackprobe path-deps soul-audio-core as a repo sibling.
       - uses: ./.github/actions/checkout-soul-audio-core
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pinned, NOT @stable: this job's output is a gated measurement, and the
+      # measured stack high-water depends on the compiler (1.95.0 -> 393 KiB vs
+      # 1.100.0 -> 308 KiB on identical source). tools/mcu-stackprobe carries a
+      # rust-toolchain.toml with the same version, which is what actually governs
+      # the probe builds; this keeps the action from downloading a second
+      # toolchain. Bump both together, and re-measure the budgets when you do.
+      - uses: dtolnay/rust-toolchain@1.100.0
         with:
           targets: thumbv7em-none-eabihf
 
-      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5  # v2.8.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: "tools/mcu-stackprobe -> target"
 
@@ -447,6 +463,29 @@ jobs:
 
       - name: Run the dynamic stack-budget gate (QEMU mps2-an500)
         run: bash tools/mcu-stackprobe/check-stack-qemu.sh
+
+      # Decode-work gate: instructions per second of decoded audio, measured on
+      # real Cortex-M7 codegen under `-icount` (which makes the guest SysTick an
+      # exact instruction counter, so the figure is deterministic and a sound
+      # ratchet). This is the power model's RTF input made measurable: the model
+      # otherwise takes a HOST x86 benchmark divided by a 50x derate, which in
+      # instruction terms silently assumes CPI ~6 on the M7.
+      #
+      # The same probe runs caches-off / I-cache / I+D passes, but QEMU models no
+      # caches and no wait states, so all three execute identical instructions
+      # and the cache RATIO is deliberately NOT gated — the script prints that it
+      # is an absence of a measurement, not a result. That number needs
+      # board-h7a3 silicon, where the probe selects DWT CYCCNT automatically.
+      - name: Run the decode-work gate (QEMU mps2-an500, -icount)
+        run: bash tools/mcu-stackprobe/check-rtf-qemu.sh
+
+      # Whole-firmware-tick gate: the board-accurate number. check-stack-qemu.sh
+      # above measures the decode path in isolation (~297 KiB); this runs the real
+      # `dap_core::firmware::step` (App::tick open→decode THEN App::render) and
+      # gates its worst transient (~413 KiB — the wrapper + render frames the
+      # isolated probe never counts). Same QEMU install + soul-audio-core pin.
+      - name: Run the whole-firmware-tick stack gate (QEMU mps2-an500)
+        run: bash tools/mcu-stackprobe/check-tick-qemu.sh
 
   # ---------------------------------------------------------------------------
   # Unused dependencies — cargo machete
@@ -463,12 +502,12 @@ jobs:
     name: Unused dependencies
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # @stable, not @1.87: cargo-machete's recent releases need rustc >= 1.88.
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5  # v2.8.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
       - name: Install cargo-machete
         run: cargo install cargo-machete --locked
@@ -494,7 +533,7 @@ jobs:
     name: All crates opt into workspace lints
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Verify workspace lint opt-in
         run: |
@@ -548,12 +587,12 @@ jobs:
     name: Supply chain security
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # @stable, not @1.87: cargo-audit's recent releases need rustc >= 1.88.
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5  # v2.8.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
@@ -585,7 +624,7 @@ jobs:
     name: Verify todo/unimplemented workspace lints are configured
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Verify todo-deny workspace lint is configured
         run: |
@@ -601,7 +640,7 @@ jobs:
     name: Verify Cargo.lock is committed
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Verify Cargo.lock exists (not gitignored)
         run: |
@@ -638,7 +677,7 @@ jobs:
       run:
         working-directory: eink-ui
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -654,13 +693,13 @@ jobs:
       run:
         working-directory: eink-ui
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
 
-      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5  # v2.8.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: "eink-ui -> target"
 
@@ -674,13 +713,13 @@ jobs:
       run:
         working-directory: eink-ui
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: thumbv7em-none-eabihf
 
-      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5  # v2.8.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: "eink-ui -> target"
 
@@ -697,11 +736,11 @@ jobs:
       run:
         working-directory: eink-ui
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5  # v2.8.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: "eink-ui -> target"
 
@@ -722,7 +761,7 @@ jobs:
     name: eink-ui dependency boundary
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: eink-ui must not depend on any product crate
         run: |
@@ -749,7 +788,7 @@ jobs:
     name: soul-audio-core pin drift (informational)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Report pin vs soul-audio-core main
         run: |
@@ -767,3 +806,83 @@ jobs:
             echo "- status: **behind main** — compare https://github.com/soulaudio/soul-audio-core/compare/$PIN...$MAIN" >> "$GITHUB_STEP_SUMMARY"
             echo "::warning title=soul-audio-core pin is behind main::Pinned $PIN; main is $MAIN. Bump deliberately via tools/soul-audio-core-pin.sh --latest after re-verifying the dap build. Informational only — does not fail CI."
           fi
+
+  # ---------------------------------------------------------------------------
+  # One required check
+  #
+  # Branch protection names THIS job and nothing else. Twenty contexts listed
+  # individually go stale the moment a job is renamed or added: protection
+  # keeps requiring a context nobody reports (which blocks every merge) or
+  # silently stops requiring a job that now exists (which blocks nothing).
+  # With one aggregate gate, adding a job means adding it to `needs` here, in
+  # the same commit, reviewed with the job itself.
+  #
+  # `if: always()` so the gate still runs when a dependency fails, and reports
+  # WHICH one: `failure`, `cancelled` and `skipped` call for different
+  # responses, and "a required check failed" cannot tell them apart. A
+  # cancelled job is usually a hosted-runner shortage rather than a bug, and
+  # the remedy is a re-run, not a diagnosis.
+  # ---------------------------------------------------------------------------
+  ci-success:
+    name: CI success
+    runs-on: ubuntu-latest
+    needs: [
+      fmt, deny, arch-boundaries,
+      build-board-h7a3, fmt-dap, clippy-dap,
+      test-dap, forbid-unsafe-coverage, mcu-stack-budget,
+      mcu-stack-budget-dynamic, unused-deps, lint-coverage,
+      supply-chain, no-todo-in-production, cargo-lock-committed,
+      fmt-eink-ui, clippy-eink-ui, build-eink-ui,
+      test-eink-ui, eink-ui-boundary,
+    ]
+    if: always()
+    steps:
+      - name: Require all checks to pass
+        # For a matrix job, needs.<job>.result is success only when every leg
+        # succeeded, so one entry here covers all of them.
+        run: |
+          bad=0
+          for pair in "fmt=${{ needs.fmt.result }}" \
+                      "deny=${{ needs.deny.result }}" \
+                      "arch-boundaries=${{ needs.arch-boundaries.result }}" \
+                      "build-board-h7a3=${{ needs.build-board-h7a3.result }}" \
+                      "fmt-dap=${{ needs.fmt-dap.result }}" \
+                      "clippy-dap=${{ needs.clippy-dap.result }}" \
+                      "test-dap=${{ needs.test-dap.result }}" \
+                      "forbid-unsafe-coverage=${{ needs.forbid-unsafe-coverage.result }}" \
+                      "mcu-stack-budget=${{ needs.mcu-stack-budget.result }}" \
+                      "mcu-stack-budget-dynamic=${{ needs.mcu-stack-budget-dynamic.result }}" \
+                      "unused-deps=${{ needs.unused-deps.result }}" \
+                      "lint-coverage=${{ needs.lint-coverage.result }}" \
+                      "supply-chain=${{ needs.supply-chain.result }}" \
+                      "no-todo-in-production=${{ needs.no-todo-in-production.result }}" \
+                      "cargo-lock-committed=${{ needs.cargo-lock-committed.result }}" \
+                      "fmt-eink-ui=${{ needs.fmt-eink-ui.result }}" \
+                      "clippy-eink-ui=${{ needs.clippy-eink-ui.result }}" \
+                      "build-eink-ui=${{ needs.build-eink-ui.result }}" \
+                      "test-eink-ui=${{ needs.test-eink-ui.result }}" \
+                      "eink-ui-boundary=${{ needs.eink-ui-boundary.result }}"; do
+            job=${pair%%=*}
+            result=${pair#*=}
+            case "$result" in
+              success)
+                printf '  ok         %s\n' "$job"
+                ;;
+              cancelled)
+                echo "::error::$job was CANCELLED, not failed, it never ran to completion."
+                echo "           Usually a hosted-runner shortage (check whether the job has"
+                echo "           zero steps). Re-run it: gh run rerun $GITHUB_RUN_ID --failed"
+                bad=1
+                ;;
+              skipped)
+                echo "::error::$job was SKIPPED, a required job must actually run."
+                bad=1
+                ;;
+              *)
+                echo "::error::$job: $result, a real failure; read its log."
+                bad=1
+                ;;
+            esac
+          done
+          [ "$bad" = 0 ] || exit 1
+          echo "all green"

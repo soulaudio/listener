@@ -2,7 +2,7 @@
 
 ## Overview
 
-This directory contains the hardware design for the SoulAudio DAP board,
+This directory contains the hardware design for the Soul Audio Listener board,
 written in [Atopile](https://atopile.io) (v0.12.5+). Atopile is a code-first
 PCB DSL that compiles `.ato` files into KiCad projects and validates designs
 using `assert` statements (acting as ERC rules).

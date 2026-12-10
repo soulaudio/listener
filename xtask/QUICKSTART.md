@@ -1,6 +1,6 @@
 # xtask Quick Start Guide
 
-Get started with SoulAudio DAP development in 3 minutes.
+Get started with Soul Audio Listener development in 3 minutes.
 
 ## Installation
 
@@ -178,7 +178,7 @@ Here's a typical development session:
 # Terminal 1: Start hot-reload
 $ cargo dev
 ═══════════════════════════════════════════
-    🎵 SoulAudio DAP - Development Mode
+    🎵 Soul Audio Listener - Development Mode
 ═══════════════════════════════════════════
 
 🚀 Starting hot-reload development mode

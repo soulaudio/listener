@@ -1,4 +1,4 @@
-# lefthook.yml — git hooks for soul-listener.
+# lefthook.yml — git hooks for Soul Audio Listener.
 #
 # Requires the lefthook binary. Install one of:
 #   go install github.com/evilmartians/lefthook@latest

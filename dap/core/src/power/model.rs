@@ -132,7 +132,7 @@ pub const DATASHEET_RUN_UA_PER_MHZ_BEST: f32 = 120.0;
 
 /// Single-cell battery capacity, mAh — the actual pack this DAP sources: the
 /// **Akyga LP623255** (AKY0646), a 3.7 V Li-Po pouch, **1100 mAh / 4.07 Wh**,
-/// 6.2 × 32 × 55 mm (akyga.com; see soul-listener `sourcing/`). Earlier revisions
+/// 6.2 × 32 × 55 mm (akyga.com; see Soul Audio Listener `sourcing/`). Earlier revisions
 /// of this model used a generic 2000 mAh placeholder, which over-estimated runtime
 /// by ~82 %; this is the real pack. Change this one `const` for a different cell.
 pub const DEFAULT_BATTERY_MAH: f32 = 1100.0;
@@ -148,7 +148,7 @@ pub const DEFAULT_BATTERY_MAH: f32 = 1100.0;
 // with bench-measured figures once `board-h7a3` + the analog section exist.
 
 /// Cirrus **CS43131** (the selected integrated DAC + ground-centered Class-H amp —
-/// see soul-listener `docs/research/2026-11-18-dac-amp-selection.md` §1–2) playback
+/// see Soul Audio Listener `docs/research/2026-11-18-dac-amp-selection.md` §1–2) playback
 /// current at the battery rail. Cirrus DS1155F2: operational power **6.25–40.2 mW**
 /// (Class-H, no separate HV rail), **576 µA** standby, and a 32 Ω-load playback
 /// condition summing ~26 mA across its internal rails. For the integrated
@@ -167,12 +167,43 @@ pub const DAC_AMP_PLAYBACK_MA: f32 = 7.0;
 pub const SD_AVG_MA: f32 = 2.0;
 
 /// E-ink display current averaged over playback. The panel is bistable — ~0 mA
-/// holding a static image; only the brief refresh on a now-playing/progress
-/// change draws, averaging to a negligible **~0.5 mA**.
-pub const DISPLAY_AVG_MA: f32 = 0.5;
+/// holding a static image — so this is entirely the cost of the refresh
+/// waveforms the UI chooses to run, at ~34 mA each while they run.
+///
+/// **Derived from the refresh policy, not assumed.** This was `0.5` on the
+/// reasoning that "only the brief refresh on a now-playing/progress change
+/// draws". That was wrong in two ways: the code ran a *full* 3 s refresh (not a
+/// brief one) on every render, and `firmware::step` rendered every second — so
+/// the real figure was the panel's saturated ~34 mA, about 68x this term.
+/// `display::refresh` now implements an actual policy (partial refreshes for a
+/// progress tick, rate-limited, full only on a new frame or to clear ghosting),
+/// and its own `configured_avg_display_ma()` models that policy at **~1.85 mA**.
+/// `2.0` covers it with a little margin.
+///
+/// The two are kept consistent by the `display_refresh_policy_fits_the_battery_model`
+/// gate in `dap-arch-tests` — the one place that can see both the display and
+/// power slices (they may not depend on each other). Changing the UI's refresh
+/// cadence moves the policy's number and fails that gate until this constant
+/// follows.
+pub const DISPLAY_AVG_MA: f32 = 2.0;
 
 /// Total non-CPU output-path current during playback (DAC/amp + SD + display) at
 /// the battery rail — the always-on draw `system_current_ma` adds to the CPU blend.
+///
+/// # Known gap: this is the WIRED output path only
+/// v2 adds Bluetooth as a secondary output (an I²S-input A2DP source module —
+/// see `docs/plans/2026-11-21-memory-architecture-and-placement.md`). BT playback
+/// is a *different* operating point, not an addition to this one: the radio is on
+/// (published A2DP source figures run ~16–28 mA) and the DAC/amp is OFF
+/// (−[`DAC_AMP_PLAYBACK_MA`]). Published comparisons of one device wired vs BT put
+/// the ratio at roughly 2:1 against BT, which would take this DAP's modeled
+/// ~38–67 h to roughly ~19–33 h.
+///
+/// There is deliberately **no `BT_PLAYBACK_MA` here yet** — adding a figure before
+/// the module is chosen would repeat the assumed-rather-than-derived mistake
+/// [`DISPLAY_AVG_MA`] made (it budgeted 0.5 mA for code that drew ~34). When the
+/// part is picked: add the term, add a second runtime figure, and gate the two
+/// output paths as siblings (see `power::peripherals`' matching note).
 pub const PERIPHERAL_PLAYBACK_MA: f32 = DAC_AMP_PLAYBACK_MA + SD_AVG_MA + DISPLAY_AVG_MA;
 
 /// How much faster the HOST this crate's tests/benches run on is than the
@@ -184,6 +215,53 @@ pub const PERIPHERAL_PLAYBACK_MA: f32 = DAC_AMP_PLAYBACK_MA + SD_AVG_MA + DISPLA
 /// target RTF, never an optimistic one. This is still a projection, not a
 /// measurement: the real number needs `board-h7a3` silicon.
 pub const HOST_TO_TARGET_DERATE: f32 = 50.0;
+
+/// Instructions per second of decoded audio, **measured on target** by
+/// `tools/mcu-stackprobe`'s `mcu-rtfprobe` under QEMU with `-icount` (exact and
+/// deterministic; see `check-rtf-qemu.sh`). These are the measured counterpart to
+/// the `HOST_RTF_*` projections, and the units the model actually wants: cost per
+/// second of audio, independent of clock.
+///
+/// They are *instructions*, not cycles. Cycles = instructions x CPI, and CPI is
+/// the one term still unmeasured — it is precisely what the caches change, and
+/// QEMU models no caches (see
+/// `docs/plans/2026-11-21-memory-architecture-and-placement.md` S15/S16).
+///
+/// Worst DECODER at its own native sample rate, so no resampling is included:
+/// Opus (CELT + SILK), the heaviest of the seven.
+pub const MEASURED_INSN_PER_AUDIO_SEC_WORST_DECODE: f32 = 9_585_185.0;
+
+/// FLAC decode at its native rate — the cheap end of the lossless formats, kept
+/// alongside the worst case because the spread between them is what shows how
+/// badly a single host derate fits (see
+/// [`CPI_IMPLIED_BY_HOST_DERATE`]'s gate).
+pub const MEASURED_INSN_PER_AUDIO_SEC_FLAC_DECODE: f32 = 852_989.0;
+
+/// The FULL pipeline: 44.1 kHz source into a 48 kHz sink, so decode **and**
+/// resample, which is the shape `AudioPlayer` runs when the DAC is pinned to one
+/// rate. Same fixture and codec as [`MEASURED_INSN_PER_AUDIO_SEC_FLAC_DECODE`] —
+/// the only difference is whether the resampler runs.
+pub const MEASURED_INSN_PER_AUDIO_SEC_PIPELINE_RESAMPLED: f32 = 19_997_420.0;
+
+/// The resampler alone, by difference. **The single heaviest stage in the audio
+/// path** — 2x the worst decoder and 22x FLAC's decode. This is why the board
+/// carries a dual MCLK oscillator (22.5792/24.576 MHz): clocking the SAI at the
+/// source rate skips this entirely for all standard content.
+pub const MEASURED_INSN_PER_AUDIO_SEC_RESAMPLER: f32 =
+    MEASURED_INSN_PER_AUDIO_SEC_PIPELINE_RESAMPLED - MEASURED_INSN_PER_AUDIO_SEC_FLAC_DECODE;
+
+/// The CPI that makes the measured path reproduce [`HOST_TO_TARGET_DERATE`]'s
+/// answer **for the resampled pipeline**: 6.06 cycles per instruction.
+///
+/// This is not a measurement and not a recommendation — it is the derate's own
+/// hidden assumption, made visible. Nobody chose a stall of ~6 cycles per
+/// instruction; it fell out of taking the pessimistic end of a "10-50x faster
+/// than target" range. Expressed this way it can be checked, and
+/// `the_single_derate_cannot_serve_both_stages` does check it.
+///
+/// A plausible CACHED M7 runs this class of code nearer 1.2-1.5. The gap between
+/// that and 6.06 is the cache question, still open (S15).
+pub const CPI_IMPLIED_BY_HOST_DERATE: f32 = 6.06;
 
 /// Project a HOST-measured RTF (`dap-sim/benches/decode_rtf.rs`) onto the
 /// target clock's RTF, using the pessimistic [`HOST_TO_TARGET_DERATE`].
@@ -232,6 +310,40 @@ pub fn min_clock_mhz_for_rtf(rtf_at_ref_clock: f32, ref_mhz: u32, safety: f32) -
     }
     let needed = ref_mhz as f32 / rtf_at_ref_clock * safety;
     ceil_to_u32(needed).max(1)
+}
+
+/// The lowest clock (MHz) sustaining real-time, from a **measured instruction
+/// count** per second of audio and an explicit CPI, with the same safety margin
+/// as [`min_clock_mhz_for_rtf`].
+///
+/// `cycles/s = insn/s * cpi`, and the clock must supply at least that many
+/// cycles per second, so `min_mhz = insn_per_audio_sec * cpi * safety / 1e6`.
+///
+/// This is the sibling of [`min_clock_mhz_for_rtf`] and deliberately kept
+/// alongside it rather than replacing it. The two take different routes to the
+/// same quantity: that one derates a whole-machine host measurement by a single
+/// scalar, this one uses a target-ISA instruction count with CPI as the only
+/// estimated term. Neither is authoritative yet — CPI needs silicon — but they
+/// disagree in a structured way that is itself informative (see
+/// `the_single_derate_cannot_serve_both_stages`).
+#[must_use]
+pub fn min_clock_mhz_for_insn(insn_per_audio_sec: f32, cpi: f32, safety: f32) -> u32 {
+    if insn_per_audio_sec <= 0.0 || cpi <= 0.0 {
+        return 1;
+    }
+    ceil_to_u32(insn_per_audio_sec * cpi * safety / 1.0e6).max(1)
+}
+
+/// Clock-invariant decode cost in cycles/s from a measured instruction count —
+/// the [`decode_cost_cycles_per_sec`] input, measured rather than projected, so
+/// [`duty_cycle`] and the runtime estimate can be driven from the on-target
+/// figure once CPI is known.
+#[must_use]
+pub fn decode_cost_cycles_per_sec_from_insn(insn_per_audio_sec: f32, cpi: f32) -> f64 {
+    if insn_per_audio_sec <= 0.0 || cpi <= 0.0 {
+        return 0.0;
+    }
+    f64::from(insn_per_audio_sec) * f64::from(cpi)
 }
 
 /// The CPU cycles needed per second of audio, at the given reference clock's
@@ -568,6 +680,7 @@ impl PowerParams {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::power::clocks;
 
     // ---------------------------------------------------------------------
     // Host RTFs measured via `cargo bench -p dap-sim --bench decode_rtf`
@@ -618,45 +731,117 @@ mod tests {
 
     // --- clock-headroom per format -----------------------------------
 
-    /// Every format must sustain >=1x real-time at or below 200 MHz (VOS3's
-    /// ceiling per design doc §4.2 -- "VOS3 1.0V/200MHz") even under the
-    /// pessimistic host->target derate and a 30% safety margin. This is the
-    /// model's central claim: the DAP can run the *lowest* voltage/power
-    /// state for every shipped format, not just the easy ones.
+    /// Every format must sustain >=1x real-time inside **VOS2** (160 MHz on
+    /// this part) even under the pessimistic host->target derate and a 30%
+    /// safety margin — i.e. the DAP never needs the top two voltage scales just
+    /// to decode, for any shipped format.
+    ///
+    /// **VOS2, not VOS3.** Earlier revisions of this test asserted `<= 200 MHz`
+    /// and called that "VOS3's ceiling per design doc §4.2" — but §4.2's
+    /// "VOS3 1.0 V/200 MHz" row is the **STM32H743**'s table, and this board is
+    /// the H7A3 (DEV_ID `0x480`), whose scales cap at 280/225/160/**88** MHz
+    /// (see [`clocks::Vos::max_clock_mhz`]). So the old bound was both
+    /// mislabeled and loose; the real finding is
+    /// `heaviest_format_needs_vos2_not_vos3` below.
     #[test]
-    fn clock_headroom_per_format_fits_vos3_target() {
-        const VOS3_TARGET_MHZ: u32 = 200;
+    fn clock_headroom_per_format_fits_vos2() {
+        let ceiling = clocks::Vos::Vos2.max_clock_mhz();
         for (label, host_rtf) in ALL_DECODE_FORMATS {
             let target_rtf = estimate_target_rtf(host_rtf);
             let min_clock =
                 min_clock_mhz_for_rtf(target_rtf, H7A3_MAX_CLOCK_MHZ, TEST_SAFETY_MARGIN);
             assert!(
-                min_clock <= VOS3_TARGET_MHZ,
+                min_clock <= ceiling,
                 "{label}: derated target RTF {target_rtf:.2}x needs {min_clock} MHz, \
-                 expected <= {VOS3_TARGET_MHZ} MHz (VOS3 ceiling)"
+                 expected <= {ceiling} MHz (VOS2 ceiling)"
             );
         }
     }
 
-    /// Even the worst-case pipeline (decode + resample, not decode alone --
-    /// see [`HOST_RTF_PIPELINE_RESAMPLED`]'s doc) still fits under the VOS3
-    /// target, with margin to spare. This is the conservative check: if a
-    /// track needs resampling (source rate != DAC rate), this is the real
-    /// number to budget against, not the decode-only RTF.
+    /// Which voltage scale the DAP actually needs, pinned per format — the
+    /// honest version of the claim the old `..._fits_vos3_target` test made.
+    /// On the H7A3, VOS3 caps at **88 MHz**, and the heaviest decoder (opus,
+    /// ~102 MHz at a 30% margin) does **not** fit it: steady-state decode needs
+    /// **VOS2**. The cheap formats (wav, mp3) do reach VOS3. Pinning both halves
+    /// means a decoder speedup that newly unlocks VOS3 — a real power win — shows
+    /// up as this test failing, and a slowdown that pushes a format out of VOS2
+    /// does too.
     #[test]
-    fn clock_headroom_pipeline_resampled_fits_vos3_target() {
-        const VOS3_TARGET_MHZ: u32 = 200;
+    fn heaviest_format_needs_vos2_not_vos3() {
+        let mut worst_clock = 0;
+        let mut worst_label = "";
+        for (label, host_rtf) in ALL_DECODE_FORMATS {
+            let min_clock = min_clock_mhz_for_rtf(
+                estimate_target_rtf(host_rtf),
+                H7A3_MAX_CLOCK_MHZ,
+                TEST_SAFETY_MARGIN,
+            );
+            if min_clock > worst_clock {
+                worst_clock = min_clock;
+                worst_label = label;
+            }
+        }
+        assert_eq!(
+            clocks::Vos::lowest_supporting(worst_clock),
+            Some(clocks::Vos::Vos2),
+            "the heaviest format ({worst_label}, {worst_clock} MHz) should need exactly VOS2 — \
+             VOS3 caps at {} MHz and VOS1 would mean the model got notably slower",
+            clocks::Vos::Vos3.max_clock_mhz()
+        );
+        // ...while the cheapest formats really do reach the lowest scale.
+        let wav_clock = min_clock_mhz_for_rtf(
+            estimate_target_rtf(HOST_RTF_WAV),
+            H7A3_MAX_CLOCK_MHZ,
+            TEST_SAFETY_MARGIN,
+        );
+        assert_eq!(
+            clocks::Vos::lowest_supporting(wav_clock),
+            Some(clocks::Vos::Vos3),
+            "wav ({wav_clock} MHz) should reach the cheapest scale"
+        );
+    }
+
+    /// The resample **fallback** path (decode + resample, not decode alone --
+    /// see [`HOST_RTF_PIPELINE_RESAMPLED`]'s doc) still fits inside VOS2, but
+    /// only *just*: ~158 MHz against VOS2's 160 MHz ceiling. Worth knowing, and
+    /// worth gating: a resampler slowdown of even a couple of percent pushes the
+    /// off-family-rate path into VOS1 and a measurably higher-power operating
+    /// point. (It is the fallback, not the default — the CS43131's dual MCLK
+    /// oscillator plays both rate families natively, so standard content skips
+    /// the resampler entirely; see
+    /// `native_rate_clocking_needs_lower_clock_than_resampling`.)
+    #[test]
+    fn clock_headroom_pipeline_resampled_only_just_fits_vos2() {
+        let ceiling = clocks::Vos::Vos2.max_clock_mhz();
         let target_rtf = estimate_target_rtf(HOST_RTF_PIPELINE_RESAMPLED);
         let min_clock = min_clock_mhz_for_rtf(target_rtf, H7A3_MAX_CLOCK_MHZ, TEST_SAFETY_MARGIN);
         assert!(
-            min_clock <= VOS3_TARGET_MHZ,
+            min_clock <= ceiling,
             "resampled pipeline: derated target RTF {target_rtf:.2}x needs {min_clock} MHz, \
-             expected <= {VOS3_TARGET_MHZ} MHz (VOS3 ceiling)"
+             expected <= {ceiling} MHz (VOS2 ceiling) — a resampler slowdown has pushed the \
+             off-family-rate path up a voltage scale"
+        );
+        // Pin how thin that margin is, so it can't quietly erode to zero.
+        assert!(
+            ceiling - min_clock < 10,
+            "resampled pipeline now needs {min_clock} MHz vs the {ceiling} MHz VOS2 ceiling — \
+             the margin grew; if the resampler really got faster, retighten this bound"
         );
     }
 
     /// Native-rate clocking beats resample-to-fixed-rate, on clock and so on
-    /// power. The board's CS43131 DAC takes BOTH sample-rate families via a dual
+    /// power — **for jack output.**
+    ///
+    /// # Scope: this is the wired path only
+    /// A Bluetooth sink negotiates ONE rate for the connection, so it cannot be
+    /// re-clocked per track the way the DAC can. Playing 44.1k content to a 48k
+    /// BT link therefore *forces* the resampler — moving it from rare fallback to
+    /// common case on that path, where
+    /// `clock_headroom_pipeline_resampled_only_just_fits_vos2` shows only ~2 MHz
+    /// of VOS2 headroom. v2 adds Bluetooth as a secondary output; see
+    /// `docs/plans/2026-11-21-memory-architecture-and-placement.md`.
+    ///
+    /// The board's CS43131 DAC takes BOTH sample-rate families via a dual
     /// MCLK oscillator (22.5792 MHz→44.1k, 24.576 MHz→48k — see the DAC-selection
     /// research), so the firmware can clock the SAI at the source's native rate
     /// and SKIP the resampler for all standard content (44.1/48k + multiples) —
@@ -667,6 +852,146 @@ mod tests {
     /// over a fixed-DAC-rate + always-resample path. (If a future resampler
     /// speedup ever inverts this, revisit the clocking strategy — that's the gate
     /// doing its job.)
+    /// The resampler costs more than any decoder — the attribution that
+    /// `mcu-rtfprobe` established and the reason native-rate clocking is a
+    /// first-order power decision rather than a refinement.
+    ///
+    /// Pinned as a gate because it was got WRONG once: measuring every format
+    /// into one fixed 48 kHz sink made Opus look like the cheapest format, since
+    /// Opus is 48 kHz by spec and was the only one not being resampled. If a
+    /// future resampler speedup genuinely inverts this, that is a real change in
+    /// the power strategy and should be a deliberate edit here.
+    #[test]
+    fn the_resampler_outweighs_every_decoder() {
+        // `black_box` so this stays a runtime assertion carrying a useful
+        // message: both operands are `const`, so clippy's assertions-on-constants
+        // fires otherwise, and a `const { assert!(..) }` cannot format values in.
+        let resampler = core::hint::black_box(MEASURED_INSN_PER_AUDIO_SEC_RESAMPLER);
+        let worst_decode = core::hint::black_box(MEASURED_INSN_PER_AUDIO_SEC_WORST_DECODE);
+        let flac_decode = core::hint::black_box(MEASURED_INSN_PER_AUDIO_SEC_FLAC_DECODE);
+        assert!(
+            resampler > worst_decode,
+            "resampler ({} insn/audio-s) should cost more than the worst decoder ({}) — if it \
+             no longer does, revisit whether native-rate clocking is still the priority",
+            resampler,
+            worst_decode
+        );
+        // ...and by a wide margin over a typical lossless decode, which is what
+        // makes skipping it worth hardware (the dual MCLK oscillator).
+        let ratio = resampler / flac_decode;
+        assert!(
+            ratio > 10.0,
+            "resampler should dominate FLAC decode by >10x, measured {ratio}x"
+        );
+    }
+
+    /// **The headline result of S16, as a gate.** At the derate's own implied CPI,
+    /// native-rate playback of the heaviest format fits VOS3 while the resampled
+    /// pipeline does not.
+    ///
+    /// This is what `heaviest_format_needs_vos2_not_vos3` could not see: that test
+    /// routes decode-only host RTFs through a derate calibrated (implicitly) on a
+    /// resampler-heavy workload, so it reports VOS2 for pure decode too. The
+    /// measured path separates the stages, and the separation is what decides
+    /// whether the lowest voltage scale is usable for playback at all.
+    #[test]
+    fn native_rate_reaches_vos3_while_resampling_needs_vos2() {
+        let native = min_clock_mhz_for_insn(
+            MEASURED_INSN_PER_AUDIO_SEC_WORST_DECODE,
+            CPI_IMPLIED_BY_HOST_DERATE,
+            TEST_SAFETY_MARGIN,
+        );
+        let resampled = min_clock_mhz_for_insn(
+            MEASURED_INSN_PER_AUDIO_SEC_PIPELINE_RESAMPLED,
+            CPI_IMPLIED_BY_HOST_DERATE,
+            TEST_SAFETY_MARGIN,
+        );
+        assert_eq!(
+            clocks::Vos::lowest_supporting(native),
+            Some(clocks::Vos::Vos3),
+            "native-rate worst decode needs {native} MHz, which should fit VOS3 (caps at {} MHz)",
+            clocks::Vos::Vos3.max_clock_mhz()
+        );
+        assert!(
+            resampled > clocks::Vos::Vos3.max_clock_mhz(),
+            "the resampled pipeline needs {resampled} MHz, which should EXCEED VOS3's {} MHz — \
+             if resampling ever fits VOS3, native-rate clocking stops being a power decision",
+            clocks::Vos::Vos3.max_clock_mhz()
+        );
+        assert_eq!(
+            clocks::Vos::lowest_supporting(resampled),
+            Some(clocks::Vos::Vos2),
+            "the resampled pipeline ({resampled} MHz) should need exactly VOS2"
+        );
+    }
+
+    /// A single scalar host->target derate cannot serve both pipeline stages, and
+    /// this pins the size of the mismatch so neither path can be "corrected"
+    /// toward the other without a deliberate edit.
+    ///
+    /// Calibrate CPI so the measured path reproduces the host path for the
+    /// RESAMPLED pipeline (that is what [`CPI_IMPLIED_BY_HOST_DERATE`] is), and the
+    /// same CPI then makes pure DECODE markedly cheaper than the host path claims
+    /// — 1.3x for Opus, ~10x for FLAC. The host cannot be right about both: a
+    /// resampler is dense, regular, vectorisable arithmetic that x86
+    /// auto-vectorises from a large cache, while entropy-heavy decode is branchy
+    /// and gains far less, so the two stages do not share a host/target ratio.
+    #[test]
+    fn the_single_derate_cannot_serve_both_stages() {
+        // Calibration: the two paths agree on the resampled pipeline, by
+        // construction. Allow 2 MHz for f32 rounding through two different
+        // formulas.
+        let host_pipeline = min_clock_mhz_for_rtf(
+            estimate_target_rtf(HOST_RTF_PIPELINE_RESAMPLED),
+            H7A3_MAX_CLOCK_MHZ,
+            TEST_SAFETY_MARGIN,
+        );
+        let measured_pipeline = min_clock_mhz_for_insn(
+            MEASURED_INSN_PER_AUDIO_SEC_PIPELINE_RESAMPLED,
+            CPI_IMPLIED_BY_HOST_DERATE,
+            TEST_SAFETY_MARGIN,
+        );
+        assert!(
+            host_pipeline.abs_diff(measured_pipeline) <= 2,
+            "CPI_IMPLIED_BY_HOST_DERATE should reproduce the host path for the resampled \
+             pipeline: host {host_pipeline} MHz vs measured {measured_pipeline} MHz"
+        );
+
+        // Same CPI, pure decode: the host path is strictly more pessimistic, and
+        // by more for the cheaper codec.
+        let host_opus = min_clock_mhz_for_rtf(
+            estimate_target_rtf(HOST_RTF_OPUS),
+            H7A3_MAX_CLOCK_MHZ,
+            TEST_SAFETY_MARGIN,
+        );
+        let measured_opus = min_clock_mhz_for_insn(
+            MEASURED_INSN_PER_AUDIO_SEC_WORST_DECODE,
+            CPI_IMPLIED_BY_HOST_DERATE,
+            TEST_SAFETY_MARGIN,
+        );
+        let host_flac = min_clock_mhz_for_rtf(
+            estimate_target_rtf(HOST_RTF_FLAC),
+            H7A3_MAX_CLOCK_MHZ,
+            TEST_SAFETY_MARGIN,
+        );
+        let measured_flac = min_clock_mhz_for_insn(
+            MEASURED_INSN_PER_AUDIO_SEC_FLAC_DECODE,
+            CPI_IMPLIED_BY_HOST_DERATE,
+            TEST_SAFETY_MARGIN,
+        );
+        assert!(
+            host_opus > measured_opus,
+            "host path should over-state opus decode: host {host_opus} MHz vs measured \
+             {measured_opus} MHz"
+        );
+        assert!(
+            host_flac > measured_flac * 4,
+            "the mismatch should be far larger for a cheap codec, where the resampler-calibrated \
+             derate has nothing to hide behind: host {host_flac} MHz vs measured {measured_flac} \
+             MHz"
+        );
+    }
+
     #[test]
     fn native_rate_clocking_needs_lower_clock_than_resampling() {
         // Heaviest raw decoder = the lowest RTF of the seven.
@@ -741,9 +1066,10 @@ mod tests {
     /// strictly LOWER than the CPU-only estimate for every format — i.e. the
     /// output path is really being counted (a dropped peripheral term regresses
     /// this). The gap is largest for the cheap formats (WAV), where the CPU
-    /// current is lowest and the ~9.5 mA output path dominates: at the real
-    /// 1100 mAh pack, WAV's optimistic CPU-only ~200h becomes a realistic ~74h
-    /// once the DAC/amp is in; the worst case (opus) is ~41h.
+    /// current is lowest and the ~11 mA output path dominates: at the real
+    /// 1100 mAh pack, WAV's optimistic CPU-only ~200h becomes a total-system
+    /// ~67h once the DAC/amp and the display's refresh budget are in; the worst
+    /// case (opus) is ~38h.
     #[test]
     fn system_runtime_is_realistic_and_below_cpu_only() {
         const MIN_SYSTEM_RUNTIME_HOURS: f32 = 30.0;
@@ -773,9 +1099,9 @@ mod tests {
 
     #[test]
     fn system_current_adds_the_output_path() {
-        // 7 (CS43131) + 2 (SD) + 0.5 (display) = 9.5 mA.
-        assert!((PERIPHERAL_PLAYBACK_MA - 9.5).abs() < 1e-6);
-        assert!((system_current_ma(10.0) - 19.5).abs() < 1e-6);
+        // 7 (CS43131) + 2 (SD) + 2 (display, per the refresh policy) = 11 mA.
+        assert!((PERIPHERAL_PLAYBACK_MA - 11.0).abs() < 1e-6);
+        assert!((system_current_ma(10.0) - 21.0).abs() < 1e-6);
     }
 
     /// Resolves `power::dvfs`'s flagged, previously-out-of-scope refinement:
@@ -785,7 +1111,7 @@ mod tests {
     /// `<=` current at max clock — so racing to sleep never wins. Why: the H7A3
     /// current-vs-clock curve is ~linear (energy per cycle ~constant, no
     /// super-linear high-clock penalty to exploit by racing), low-clock active
-    /// current is cheap, and the ~9.5 mA output path is on either way. So
+    /// current is cheap, and the ~11 mA output path is on either way. So
     /// minimize-clock IS near energy-optimal; a high-clock-burst DVFS policy
     /// would not improve battery here. (Model-dependent on the 4-point current
     /// curve + `SLEEP_CURRENT_MA`; confirm on silicon — the direction is the

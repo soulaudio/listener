@@ -1,4 +1,4 @@
-# Hardware CI — SoulAudio DAP (Atopile ERC validation)
+# Hardware CI - Soul Audio Listener (Atopile ERC validation)
 #
 # Validates the Atopile hardware design on every push/PR to main.
 # Runs `ato check` against the check-only build target, which executes all
@@ -16,19 +16,62 @@
 #   atopile/setup-atopile     v1.8     a44779655197de0f408861581669f09b2145bc33
 #   actions/upload-artifact   v4.6.2   ea165f8d65b6e75b540449e92b4886f43607fa02
 
-name: Hardware
+name: CI - Hardware
 
+# KNOWN BROKEN (2026-11-22), and not because of anything in this repo.
+#
+# Every `Module Check (*)` and the `Atopile ERC Check` job fails during atopile's
+# component-picker step, which calls atopile's REMOTE parts API at build time.
+# That request fails to resolve (socket.gaierror) on the runner, and atopile's own
+# error handling then crashes while unwrapping the exception:
+#
+#   faebryk/libs/picker/api/picker_lib.py:221  cause = cause.__cause__
+#   AttributeError: 'str' object has no attribute '__cause__'
+#
+# so the upstream bug hides the real (network) error. These jobs last passed in
+# Feb 2026 and have failed on every run since 2026-11-19.
+#
+# Consequences worth knowing:
+#   * This workflow is path-filtered (below), so it only runs when `hardware/**`
+#     or this file changes — which is why main looks green: it has never run
+#     there. Do not read a green main as these checks passing.
+#   * No status check is required on main (see the repo's branch protection), so
+#     these failures do not block merges; they show up as a PR's mergeStateStatus
+#     being UNSTABLE rather than CLEAN.
+#   * It makes any change to this file unverifiable, which is why the open
+#     actions/upload-artifact v4 -> v7 bump is parked instead of merged: the job
+#     fails before it ever reaches the upload step.
+#
+# Fixing it means making the picker not depend on a live API call in CI (atopile
+# supports a parts cache / lockfile for this) and/or upgrading past the
+# picker_lib exception-unwrapping bug.
 on:
   push:
     branches: [main]
     paths:
-      - 'hardware/**'
-      - '.github/workflows/hardware.yml'
+      # The atopile DESIGN, not everything under hardware/. hardware/bom/ holds
+      # sourcing data (snapshot.json, the distributor CSVs) that this workflow
+      # never reads: it builds the .ato design and runs ERC. Including it meant
+      # every sourcing refresh triggered the jobs below -- which are known broken
+      # (see the note at the top of this file), so a BOM update produced a wall of
+      # red that had nothing to do with the change.
+      - 'hardware/elec/**'
+      - 'hardware/ato.yaml'
+      - 'hardware/ato-lock.yaml'
+      - '.github/workflows/ci-hardware.yml'
   pull_request:
     branches: [main]
     paths:
-      - 'hardware/**'
-      - '.github/workflows/hardware.yml'
+      # The atopile DESIGN, not everything under hardware/. hardware/bom/ holds
+      # sourcing data (snapshot.json, the distributor CSVs) that this workflow
+      # never reads: it builds the .ato design and runs ERC. Including it meant
+      # every sourcing refresh triggered the jobs below -- which are known broken
+      # (see the note at the top of this file), so a BOM update produced a wall of
+      # red that had nothing to do with the change.
+      - 'hardware/elec/**'
+      - 'hardware/ato.yaml'
+      - 'hardware/ato-lock.yaml'
+      - '.github/workflows/ci-hardware.yml'
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -46,7 +89,7 @@ jobs:
     name: Hardware Architecture
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Verify module import boundaries
         run: |
@@ -248,7 +291,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Set up Atopile
         uses: atopile/setup-atopile@a44779655197de0f408861581669f09b2145bc33  # v1.8
@@ -291,7 +334,7 @@ jobs:
         working-directory: hardware
 
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - uses: atopile/setup-atopile@a44779655197de0f408861581669f09b2145bc33  # v1.8
         with:
@@ -321,7 +364,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Set up Atopile
         uses: atopile/setup-atopile@a44779655197de0f408861581669f09b2145bc33  # v1.8
@@ -335,7 +378,7 @@ jobs:
         run: ato build --build bom-only
 
       - name: Upload BOM artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: bom-${{ github.sha }}
           path: hardware/build/

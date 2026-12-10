@@ -1,0 +1,557 @@
+{
+  "schema_version": 1,
+  "kind": "fixture",
+  "readme": [
+    "SYNTHETIC CATALOGUE \u2014 a test fixture, NOT sourcing truth.",
+    "",
+    "Every part below is invented to exercise the selection engine: there is one that qualifies,",
+    "and one for each way a part can fail (the OTHER family's clock, 5 V part, unplaceable",
+    "package, no published phase noise, too noisy, single-sourced). The MPNs are deliberately",
+    "prefixed FIXTURE- so they can never be mistaken for parts anyone researched or can order.",
+    "",
+    "FIXTURE-OSC-24M576-WRONGFAMILY is the interesting one. 24.576 MHz is a perfectly good",
+    "CS43131 MCLK \u2014 the DAC accepts it for every rate the product supports \u2014 and it is the",
+    "cheapest, deepest-stocked, most-sourced oscillator here. It still has to be rejected for the",
+    "44.1 kHz family, because the SAI cannot divide it to an exact 64 x 44100 bit clock",
+    "(24.576e6 / 2.8224e6 = 8.707...). That is a constraint belonging to the MCU's serial port,",
+    "not to the DAC, which is exactly the distinction an earlier version of this spec got wrong.",
+    "",
+    "The real catalogue replaces this file wholesale once distributor credentials exist: the",
+    "fetcher pulls every part in a category from TME / Mouser / Digi-Key, and the engine filters",
+    "it with exactly the same constraints exercised here. Nothing about the engine changes when",
+    "the data becomes real \u2014 which is the point of testing it against a fixture first.",
+    "",
+    "Attribute names match what parametric search returns (frequency_hz, supply_mv_max, package,",
+    "phase_noise_dbc_1khz, channels, break_before_make, max_freq_hz), because the constraints in",
+    "dap-hw-spec are written against that vocabulary rather than an invented one.",
+    "",
+    "The battery and bluetooth categories exist because several constraints on those parts are",
+    "LICENSING constraints wearing electrical clothing, and they are the ones a price-first",
+    "filter gets wrong. FIXTURE-CELL-1200-SOLDERTAB is the cheapest cell with the deepest stock",
+    "and the largest capacity, and it has to lose: solder tabs mean no spare battery and no",
+    "Art. 11 user-replaceability. FIXTURE-CELL-1100-BARE is cheaper still and would transfer",
+    "UN 38.3 and IEC 62133-2 certification from the cell vendor to us. FIXTURE-BT-BARE-SOC is",
+    "half the price of the qualified module and costs a full Bluetooth qualification programme.",
+    "",
+    "REWRITTEN 2026-11-24 to the vocabulary real distributors actually publish, after the first",
+    "live TME fetch showed the old fixture had invented its own. Supply voltage is a RANGE",
+    "(supply_mv_min/max) because that is how it is published, and the constraint is containment",
+    "of the 3.3 V rail rather than a ceiling. Mux parts are described by switch_configuration",
+    "(SPDT) and channels counted as SWITCHES, which is TME's convention.",
+    "",
+    "Note what is NO LONGER here: a part failing on break_before_make or max_freq_hz. Those are",
+    "datasheet facts that no distributor publishes, so the catalogue filter cannot test them and a",
+    "fixture part 'failing' on them tested nothing but the fixture's own invention.",
+    "",
+    "Oscillators rewritten 2026-11-24 after surveying all 121 parts TME returns for 22.5792 and",
+    "24.576 MHz. Two findings shaped it. First, the vendor category MIXES passive parts (crystal,",
+    "ceramic, resonator) with active ones (oscillator, XO) under 'Type of quartz', so the",
+    "discriminator is a real catalogue-checkable constraint and the fixture carries both kinds.",
+    "Second, NO part in that survey publishes phase noise or jitter in any form \u2014 so phase noise",
+    "is a datasheet obligation, not a filter, and a fixture part 'failing' on it tested nothing.",
+    "",
+    "moq added 2026-11-24. FIXTURE-OSC-22M5792-B is now reel-only (1000), modelled on the real",
+    "Abracon ASV-22.5792MHZ-LR-T: 17000 in stock, 0.70 EUR each, and a 1000-piece minimum that",
+    "makes it a 700 EUR line item for a part a prototype needs one of.",
+    "",
+    "Batteries rewritten 2026-11-24 to TME's rechargeable-battery vocabulary, after sweeping all",
+    "70 Li-Po cells it carries. The discriminators are what the vendor actually publishes:",
+    "'Rechargeable batteries features' naming 'PCB protection' (the integrated-PCM condition the",
+    "certification argument rests on), 'Leads' naming the JST connector (what makes a spare",
+    "swappable), and 'Rated voltage' of 3.7 V which IS the 1S statement \u2014 a cells-in-series count",
+    "is published nowhere.",
+    "",
+    "Note what is NO LONGER here: a cell failing on dimensions or on UN 38.3 / IEC 62133-2 docs.",
+    "TME publishes neither, so those are datasheet obligations and a fixture part 'failing' on",
+    "them tested nothing but the fixture's own invention.",
+    "",
+    "Bluetooth rewritten 2026-11-24 after sweeping 100 real pre-certified modules from Digi-Key \u2014",
+    "the first candidates this requirement ever had. The failure modes are now the ones a",
+    "CATALOGUE can judge: package ('Module' versus a bare QFN), supply-range containment of the",
+    "3.3 V rail, and mounting.",
+    "",
+    "Gone: parts failing on bt_sig_qualified, requires_vendor_nda or codec_sbc. A QDID and an NDA",
+    "status are certificates, not parametric fields \u2014 no distributor publishes them, so those are",
+    "datasheet obligations and a fixture part 'failing' on them tested only the fixture."
+  ],
+  "categories": {
+    "mclk-osc-44k1": [
+      {
+        "mpn": "FIXTURE-OSC-22M5792-A",
+        "manufacturer": "Fixture Devices",
+        "eu_sources": 2,
+        "eu_stock": 4200,
+        "unit_price_cents": 182,
+        "lead_time_days": 0,
+        "attrs": {
+          "part_type": "oscillator",
+          "frequency_hz": 22579200,
+          "supply_mv_min": 1800,
+          "supply_mv_max": 3600,
+          "mounting": "SMD",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-OSC-22M5792-B",
+        "manufacturer": "Fixture Cells Ltd",
+        "eu_sources": 1,
+        "eu_stock": 90000,
+        "unit_price_cents": 41,
+        "lead_time_days": 0,
+        "attrs": {
+          "part_type": "oscillator",
+          "frequency_hz": 22579200,
+          "supply_mv_min": 1800,
+          "supply_mv_max": 3600,
+          "mounting": "SMD",
+          "moq": 1000,
+          "order_multiple": 1000
+        }
+      },
+      {
+        "mpn": "FIXTURE-XTAL-22M5792",
+        "manufacturer": "Fixture Devices",
+        "eu_sources": 3,
+        "eu_stock": 250000,
+        "unit_price_cents": 12,
+        "lead_time_days": 0,
+        "attrs": {
+          "part_type": "crystal",
+          "frequency_hz": 22579200,
+          "mounting": "SMD",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-CERAMIC-22M5792",
+        "manufacturer": "Fixture Devices",
+        "eu_sources": 3,
+        "eu_stock": 180000,
+        "unit_price_cents": 8,
+        "lead_time_days": 0,
+        "attrs": {
+          "part_type": "ceramic",
+          "frequency_hz": 22579200,
+          "mounting": "SMD",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-OSC-24M576-WRONGFAMILY",
+        "manufacturer": "Fixture Devices",
+        "eu_sources": 3,
+        "eu_stock": 250000,
+        "unit_price_cents": 28,
+        "lead_time_days": 0,
+        "attrs": {
+          "part_type": "oscillator",
+          "frequency_hz": 24576000,
+          "supply_mv_min": 1800,
+          "supply_mv_max": 3600,
+          "mounting": "SMD",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-OSC-22M5792-5V",
+        "manufacturer": "Fixture Devices",
+        "eu_sources": 2,
+        "eu_stock": 1500,
+        "unit_price_cents": 95,
+        "lead_time_days": 0,
+        "attrs": {
+          "part_type": "oscillator",
+          "frequency_hz": 22579200,
+          "supply_mv_min": 4500,
+          "supply_mv_max": 5500,
+          "mounting": "SMD",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-OSC-22M5792-THT",
+        "manufacturer": "Fixture Devices",
+        "eu_sources": 2,
+        "eu_stock": 800,
+        "unit_price_cents": 60,
+        "lead_time_days": 0,
+        "attrs": {
+          "part_type": "oscillator",
+          "frequency_hz": 22579200,
+          "supply_mv_min": 1800,
+          "supply_mv_max": 3600,
+          "mounting": "THT",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-OSC-22M5792-NOSUPPLY",
+        "manufacturer": "Fixture Devices",
+        "eu_sources": 3,
+        "eu_stock": 70000,
+        "unit_price_cents": 19,
+        "lead_time_days": 0,
+        "attrs": {
+          "part_type": "oscillator",
+          "frequency_hz": 22579200,
+          "mounting": "SMD",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      }
+    ],
+    "mclk-mux": [
+      {
+        "mpn": "FIXTURE-MUX-SPDT-A",
+        "manufacturer": "Fixture Logic",
+        "eu_sources": 3,
+        "eu_stock": 120000,
+        "unit_price_cents": 11,
+        "lead_time_days": 0,
+        "attrs": {
+          "switch_configuration": "SPDT",
+          "channels": 1,
+          "supply_mv_min": 1650,
+          "supply_mv_max": 5500,
+          "mounting": "SMD",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-MUX-SPDT-B",
+        "manufacturer": "Fixture Logic",
+        "eu_sources": 2,
+        "eu_stock": 40000,
+        "unit_price_cents": 14,
+        "lead_time_days": 0,
+        "attrs": {
+          "switch_configuration": "SPDT",
+          "channels": 1,
+          "supply_mv_min": 1650,
+          "supply_mv_max": 5500,
+          "mounting": "SMD",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-MUX-SP4T-WRONGCONFIG",
+        "manufacturer": "Fixture Logic",
+        "eu_sources": 3,
+        "eu_stock": 90000,
+        "unit_price_cents": 9,
+        "lead_time_days": 0,
+        "attrs": {
+          "switch_configuration": "SP4T",
+          "channels": 1,
+          "supply_mv_min": 1650,
+          "supply_mv_max": 5500,
+          "mounting": "SMD",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-MUX-DUAL-CHANNEL",
+        "manufacturer": "Fixture Logic",
+        "eu_sources": 3,
+        "eu_stock": 70000,
+        "unit_price_cents": 10,
+        "lead_time_days": 0,
+        "attrs": {
+          "switch_configuration": "SPDT",
+          "channels": 2,
+          "supply_mv_min": 1650,
+          "supply_mv_max": 5500,
+          "mounting": "SMD",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-MUX-5V-ONLY",
+        "manufacturer": "Fixture Logic",
+        "eu_sources": 2,
+        "eu_stock": 20000,
+        "unit_price_cents": 8,
+        "lead_time_days": 0,
+        "attrs": {
+          "switch_configuration": "SPDT",
+          "channels": 1,
+          "supply_mv_min": 4500,
+          "supply_mv_max": 5500,
+          "mounting": "SMD",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-MUX-THROUGH-HOLE",
+        "manufacturer": "Fixture Logic",
+        "eu_sources": 2,
+        "eu_stock": 5000,
+        "unit_price_cents": 7,
+        "lead_time_days": 0,
+        "attrs": {
+          "switch_configuration": "SPDT",
+          "channels": 1,
+          "supply_mv_min": 1650,
+          "supply_mv_max": 5500,
+          "mounting": "THT",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-MUX-NO-SUPPLY-SPEC",
+        "manufacturer": "Fixture Logic",
+        "eu_sources": 3,
+        "eu_stock": 200000,
+        "unit_price_cents": 6,
+        "lead_time_days": 0,
+        "attrs": {
+          "switch_configuration": "SPDT",
+          "channels": 1,
+          "mounting": "SMD",
+          "moq": 1,
+          "order_multiple": 1
+        }
+      }
+    ],
+    "battery": [
+      {
+        "mpn": "FIXTURE-CELL-1100-JST-A",
+        "manufacturer": "Fixture Power",
+        "eu_sources": 2,
+        "eu_stock": 900,
+        "unit_price_cents": 480,
+        "lead_time_days": 0,
+        "attrs": {
+          "battery_chemistry": "Li-Po",
+          "battery_features": "PCB protection",
+          "termination": "cables; JST SYP-02T-1 socket",
+          "rated_voltage_mv": 3700,
+          "capacity_mah": 1100,
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-CELL-1100-JST-B",
+        "manufacturer": "Fixture Cells Ltd",
+        "eu_sources": 1,
+        "eu_stock": 15000,
+        "unit_price_cents": 390,
+        "lead_time_days": 0,
+        "attrs": {
+          "battery_chemistry": "Li-Po",
+          "battery_features": "PCB protection",
+          "termination": "cables; JST SYP-02T-1 socket",
+          "rated_voltage_mv": 3700,
+          "capacity_mah": 1100,
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-CELL-1100-BARE",
+        "manufacturer": "Fixture Power",
+        "eu_sources": 3,
+        "eu_stock": 80000,
+        "unit_price_cents": 210,
+        "lead_time_days": 0,
+        "attrs": {
+          "battery_chemistry": "Li-Po",
+          "battery_features": "bare cell",
+          "termination": "cables; JST SYP-02T-1 socket",
+          "rated_voltage_mv": 3700,
+          "capacity_mah": 1100,
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-CELL-1200-SOLDERTAB",
+        "manufacturer": "Fixture Power",
+        "eu_sources": 3,
+        "eu_stock": 120000,
+        "unit_price_cents": 185,
+        "lead_time_days": 0,
+        "attrs": {
+          "battery_chemistry": "Li-Po",
+          "battery_features": "PCB protection",
+          "termination": "solder tabs",
+          "rated_voltage_mv": 3700,
+          "capacity_mah": 1200,
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-CELL-2S-2000",
+        "manufacturer": "Fixture Power",
+        "eu_sources": 2,
+        "eu_stock": 5000,
+        "unit_price_cents": 760,
+        "lead_time_days": 0,
+        "attrs": {
+          "battery_chemistry": "Li-Po",
+          "battery_features": "PCB protection",
+          "termination": "cables; JST SYP-02T-1 socket",
+          "rated_voltage_mv": 7400,
+          "capacity_mah": 2000,
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-CELL-600-SMALL",
+        "manufacturer": "Fixture Power",
+        "eu_sources": 3,
+        "eu_stock": 200000,
+        "unit_price_cents": 150,
+        "lead_time_days": 0,
+        "attrs": {
+          "battery_chemistry": "Li-Po",
+          "battery_features": "PCB protection",
+          "termination": "cables; JST SYP-02T-1 socket",
+          "rated_voltage_mv": 3700,
+          "capacity_mah": 600,
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-CELL-NIMH-2000",
+        "manufacturer": "Fixture Power",
+        "eu_sources": 3,
+        "eu_stock": 60000,
+        "unit_price_cents": 300,
+        "lead_time_days": 0,
+        "attrs": {
+          "battery_chemistry": "Ni-MH",
+          "battery_features": "PCB protection",
+          "termination": "cables; JST SYP-02T-1 socket",
+          "rated_voltage_mv": 1200,
+          "capacity_mah": 2000,
+          "moq": 1,
+          "order_multiple": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-CELL-1100-NOFEATURES",
+        "manufacturer": "Fixture Power",
+        "eu_sources": 3,
+        "eu_stock": 70000,
+        "unit_price_cents": 190,
+        "lead_time_days": 0,
+        "attrs": {
+          "battery_chemistry": "Li-Po",
+          "termination": "cables; JST SYP-02T-1 socket",
+          "rated_voltage_mv": 3700,
+          "capacity_mah": 1100,
+          "moq": 1,
+          "order_multiple": 1
+        }
+      }
+    ],
+    "bluetooth": [
+      {
+        "mpn": "FIXTURE-BT-MODULE-QUALIFIED",
+        "manufacturer": "Fixture Radio",
+        "eu_sources": 2,
+        "eu_stock": 3000,
+        "unit_price_cents": 410,
+        "lead_time_days": 0,
+        "attrs": {
+          "package": "Module",
+          "supply_mv_min": 1700,
+          "supply_mv_max": 3600,
+          "mounting": "SMD",
+          "moq": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-BT-MODULE-B",
+        "manufacturer": "Fixture Radio",
+        "eu_sources": 1,
+        "eu_stock": 900,
+        "unit_price_cents": 455,
+        "lead_time_days": 0,
+        "attrs": {
+          "package": "Module",
+          "supply_mv_min": 1700,
+          "supply_mv_max": 3600,
+          "mounting": "SMD",
+          "moq": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-BT-BARE-SOC",
+        "manufacturer": "Fixture Radio",
+        "eu_sources": 3,
+        "eu_stock": 90000,
+        "unit_price_cents": 190,
+        "lead_time_days": 0,
+        "attrs": {
+          "package": "48-QFN",
+          "supply_mv_min": 1700,
+          "supply_mv_max": 3600,
+          "mounting": "SMD",
+          "moq": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-RF-FRONTEND-5V",
+        "manufacturer": "Fixture Radio",
+        "eu_sources": 3,
+        "eu_stock": 50000,
+        "unit_price_cents": 120,
+        "lead_time_days": 0,
+        "attrs": {
+          "package": "Module",
+          "supply_mv_min": 4500,
+          "supply_mv_max": 5500,
+          "mounting": "SMD",
+          "moq": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-BT-DEVKIT-THT",
+        "manufacturer": "Fixture Radio",
+        "eu_sources": 2,
+        "eu_stock": 400,
+        "unit_price_cents": 2500,
+        "lead_time_days": 0,
+        "attrs": {
+          "package": "Module",
+          "supply_mv_min": 1700,
+          "supply_mv_max": 3600,
+          "mounting": "THT",
+          "moq": 1
+        }
+      },
+      {
+        "mpn": "FIXTURE-BT-MODULE-NOSUPPLY",
+        "manufacturer": "Fixture Radio",
+        "eu_sources": 3,
+        "eu_stock": 20000,
+        "unit_price_cents": 300,
+        "lead_time_days": 0,
+        "attrs": {
+          "package": "Module",
+          "mounting": "SMD",
+          "moq": 1
+        }
+      }
+    ]
+  }
+}
