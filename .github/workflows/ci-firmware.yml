@@ -1,7 +1,7 @@
-# CI — SoulAudio DAP (Embedded Rust)
+# CI - Soul Audio Listener (Embedded Rust)
 #
 # Badge URL (add to README.md):
-#   [![CI](https://github.com/yourusername/soulaudio-dap/actions/workflows/ci.yml/badge.svg)](https://github.com/yourusername/soulaudio-dap/actions/workflows/ci.yml)
+#   [![CI](https://github.com/soulaudio/listener/actions/workflows/ci-firmware.yml/badge.svg)](https://github.com/soulaudio/listener/actions/workflows/ci-firmware.yml)
 #
 # This repo has THREE Cargo workspaces (the root Cargo.toml `exclude`s dap/ and
 # eink-ui/ — see its comment for why they can't share one Cargo.lock). CI mirrors

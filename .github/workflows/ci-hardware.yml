@@ -1,4 +1,4 @@
-# Hardware CI — SoulAudio DAP (Atopile ERC validation)
+# Hardware CI - Soul Audio Listener (Atopile ERC validation)
 #
 # Validates the Atopile hardware design on every push/PR to main.
 # Runs `ato check` against the check-only build target, which executes all
