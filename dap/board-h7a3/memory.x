@@ -44,6 +44,15 @@ MEMORY
     AHB_SRAM : ORIGIN = 0x30000000, LENGTH = 128K
 }
 
+/* cortex-m-rt `zero-init-ram` bounds: it zeroes _ram_start.._ram_end at reset, in
+ * assembly, before .data/.bss init or any read -- so every 64-bit ECC granule of
+ * the AXI SRAM is initialized and a cold-boot read no longer bus-faults (AN5342;
+ * see Cargo.toml's cortex-m-rt feature and docs/adr). Spans the whole RAM region
+ * incl. the stack area at its top, zeroed before Rust uses the stack. No inline
+ * comments on the two assignment lines below (flip-link parser); LF endings only. */
+_ram_start = ORIGIN(RAM);
+_ram_end = ORIGIN(RAM) + LENGTH(RAM);
+
 /* An output section so a static can be placed with
  * `#[link_section = ".ahbram"]`, rather than every future caller inventing its
  * own. NOLOAD: this is RAM that is never loaded from flash, and deliberately

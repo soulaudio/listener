@@ -37,7 +37,13 @@ embassy-time     = { version = "0.5", optional = true }
 # memory.x (see that file's header) so flip-link can find the RAM region. Enabling
 # memory-x here would put a second memory.x on the linker search path.
 embassy-stm32    = { version = "0.6", features = ["stm32h7a3zi", "time-driver-any"], optional = true }
-cortex-m-rt = { version = "0.7", optional = true }
+# `zero-init-ram`: cortex-m-rt zeroes all of RAM (_ram_start.._ram_end, defined in
+# memory.x) in its reset ASSEMBLY before .data/.bss init or any read. Required on
+# the STM32H7A3: its AXI SRAM is ECC-protected (64-bit granule, AN5342), and a read
+# or partial-write of uninitialized ECC RAM on a cold boot raises a bus fault — the
+# first-silicon HardFault this firmware hit. The asm scrub lives in cortex-m-rt, so
+# every crate here stays `#![forbid(unsafe_code)]` (ADR 0003). See docs/adr.
+cortex-m-rt = { version = "0.7", features = ["zero-init-ram"], optional = true }
 # Provides the critical-section implementation embassy-sync/embassy-stm32 link against
 # (critical_section_1_0_acquire/_release). Not in the brief's dependency list but
 # required to link: see task-2-report.md for the exact linker error this fixes.
