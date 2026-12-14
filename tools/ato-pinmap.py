@@ -72,7 +72,7 @@ def collect() -> dict:
     """Every component's pin map, keyed by component name."""
     components: dict[str, dict] = {}
     for f in sorted(SRC.rglob("*.ato")):
-        raw = f.read_text()
+        raw = f.read_text(encoding="utf-8")
         code = strip_comments(raw)
         marks = list(BLOCK_RE.finditer(code))
         for i, m in enumerate(marks):
@@ -90,7 +90,7 @@ def collect() -> dict:
             for sig, pin in pins:
                 dup.setdefault(sig, []).append(pin)
             components[name] = {
-                "file": str(f.relative_to(ROOT)),
+                "file": f.relative_to(ROOT).as_posix(),
                 "kind": m.group(1),
                 "manufacturer": mfr.group(1) if mfr else None,
                 "mpn": mpn.group(1) if mpn else None,
@@ -254,9 +254,9 @@ def main() -> int:
     if args.check:
         stale = []
         for path, want in ((JSON_OUT, want_json), (RUST_OUT, want_rust)):
-            have = path.read_text() if path.exists() else ""
+            have = path.read_text(encoding="utf-8") if path.exists() else ""
             if have != want:
-                stale.append(str(path.relative_to(ROOT)))
+                stale.append(path.relative_to(ROOT).as_posix())
         if stale:
             print(
                 "pin map is STALE: " + ", ".join(stale) + "\n"
@@ -270,8 +270,12 @@ def main() -> int:
         print(f"pin map is current: {len(components)} component(s), {total} assignment(s)")
         return 0
 
-    JSON_OUT.write_text(want_json)
-    RUST_OUT.write_text(want_rust)
+    # UTF-8 + LF explicitly: the .ato sources and generated files carry non-ASCII
+    # (em-dashes etc.) and are committed LF — without this, Python uses the platform
+    # default (cp1252 on Windows), which both bus-faults reading byte 0x90 and would
+    # rewrite the files CRLF. Keeps `the_pinmap_is_current` runnable on every OS.
+    JSON_OUT.write_text(want_json, encoding="utf-8", newline="\n")
+    RUST_OUT.write_text(want_rust, encoding="utf-8", newline="\n")
     print(f"wrote {JSON_OUT.relative_to(ROOT)} and {RUST_OUT.relative_to(ROOT)}")
     print(f"  {len(components)} component(s), {total} pin assignment(s)")
     if dupes:
