@@ -88,16 +88,19 @@ fn every_adr_is_registered() {
         );
     }
 
-    // 4. shell sidecar current (skips until tools/adr-paths.sh exists).
+    // 4. the shell sidecar exists and is current (the shell gates link ADRs
+    //    through it, so it must stay in agreement with adr::ALL).
     let sidecar = root.join("tools/adr-paths.sh");
-    if sidecar.is_file() {
-        let sh = std::fs::read_to_string(&sidecar).unwrap();
-        for a in adr::ALL {
-            assert!(
-                sh.contains(&a.path()),
-                "tools/adr-paths.sh is missing {}",
-                a.path()
-            );
-        }
+    assert!(
+        sidecar.is_file(),
+        "tools/adr-paths.sh is missing — the shell gates link ADRs through it"
+    );
+    let sh = std::fs::read_to_string(&sidecar).unwrap();
+    for a in adr::ALL {
+        assert!(
+            sh.contains(&a.path()),
+            "tools/adr-paths.sh is missing {}",
+            a.path()
+        );
     }
 }

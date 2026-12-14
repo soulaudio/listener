@@ -31,6 +31,11 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." &>/dev/null && pwd)"
 cd "$REPO_ROOT"
 
+# ADR paths — single source: dap/arch-tests/src/adr.rs (mirrored here, kept in
+# sync by every_adr_is_registered). Used for the failure link below.
+# shellcheck source=adr-paths.sh
+. "$SCRIPT_DIR/adr-paths.sh"
+
 # "<crate-name>:<path to its crate-root file>"
 ENFORCED_CRATES=(
   "dap-core:dap/core/src/lib.rs"
@@ -76,6 +81,7 @@ done
 echo
 if [ "$FAIL" -ne 0 ]; then
   echo "forbid-unsafe-coverage: FAILED -- see above." >&2
+  echo "See $ADR_NO_UNSAFE" >&2
   exit 1
 fi
 echo "forbid-unsafe-coverage: OK"

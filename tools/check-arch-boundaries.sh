@@ -25,6 +25,11 @@ REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." &>/dev/null && pwd)"
 CORE="$REPO_ROOT/dap/core/src"
 cd "$REPO_ROOT"
 
+# ADR paths — single source: dap/arch-tests/src/adr.rs (mirrored here, kept in
+# sync by every_adr_is_registered). Used for the failure link below.
+# shellcheck source=adr-paths.sh
+. "$SCRIPT_DIR/adr-paths.sh"
+
 # "<module>:<forbidden-sibling-regex>" — a module FAILS if it `use crate::X`s any
 # X in its forbidden set. (Modules absent from this list — app/firmware/stub —
 # are the composition layer and may import anything.)
@@ -77,6 +82,7 @@ if [ "$FAIL" -ne 0 ]; then
   echo "Either route the dependency through a port/contract type, move the shared type" >&2
   echo "into \`ports\`, or (if the layering itself should change) update this gate + the" >&2
   echo "docs/ARCHITECTURE.md layering it encodes — deliberately, in review." >&2
+  echo "See $ADR_HEXAGONAL_PORTS and $ADR_SLICES_DONT_CROSS_IMPORT" >&2
   exit 1
 fi
 echo "arch-boundaries: OK"

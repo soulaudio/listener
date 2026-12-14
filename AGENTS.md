@@ -1,5 +1,14 @@
 # Digital Audio Player (DAP) - Embedded Rust Project
 
+> ⚠ **SUPERSEDED — historical v1 salvage.** Most of the body below describes the
+> retired v1 design (STM32**H743ZI**, **ES9038Q2M** DAC, `rubato` resampling,
+> on-device `thiserror`/`anyhow`, a multi-task spawn model). The current v2
+> firmware contradicts all of that (STM32**H7A3**, **CS43131** DAC,
+> `soul-audio-core` decode, no on-device `thiserror`, a single `firmware::step`
+> run-loop). The authoritative, current records are **`docs/adr/`** (the
+> decisions, each enforced by a test) and **`docs/ARCHITECTURE.md`** (the v2
+> system). Do not take anything below as current guidance.
+
 > **Repo layout note:** this repo is now two workspaces. `dap/` (STM32H7A3,
 > Embassy 0.6, `dap-core`/`dap-sim`/`board-h7a3`) is the active v2 firmware
 > and consumes `soul-audio-core` (sibling repo) for decode/resample/playback
