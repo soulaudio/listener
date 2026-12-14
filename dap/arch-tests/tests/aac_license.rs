@@ -11,6 +11,8 @@
 //! licensed) — never by flipping this feature on. Rationale + cross-repo picture:
 //! `docs/research/2026-11-18-licensing-ip-and-workarounds.md` §5.
 
+use dap_arch_tests::adr;
+
 /// `soul_audio_core::AAC_ENABLED` is `cfg!(feature = "aac")` evaluated inside
 /// soul-audio-core, so it reflects how core was actually built in this graph.
 #[test]
@@ -22,6 +24,7 @@ fn aac_decoder_is_never_enabled_on_the_dap() {
          enabled, pulling the patented AAC decoder into the DAP firmware. AAC is a Via LA \
          patent ($15,000 one-time + $0.98/unit) and is DROPPED from every shipped soul \
          product. Remove `features = [\"aac\"]` from whatever dependency added it. See \
-         docs/research/2026-11-18-licensing-ip-and-workarounds.md §5."
+         docs/research/2026-11-18-licensing-ip-and-workarounds.md §5. {}",
+        adr::NO_AAC.see()
     );
 }

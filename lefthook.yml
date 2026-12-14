@@ -42,6 +42,14 @@ pre-commit:
       glob: "hardware/**/*.{ato,yaml}"
       run: cargo xtask hardware check-changed {staged_files}
 
+    # ADR registry: the corpus, the adr:: constants module, the README index and
+    # the shell sidecar stay in 1:1 agreement. Text-only (no toolchain), seconds.
+    # Full pre-push (`xtask verify` -> `cargo test` in dap/) runs it again with
+    # everything else; CI's test-dap job does too.
+    adr-registry:
+      glob: "{docs/adr/**,dap/arch-tests/**,tools/adr-paths.sh}"
+      run: cd dap && cargo test -p dap-arch-tests --test adr_registry --quiet
+
 # Commit-message policy: Conventional Commits + a clean history (no AI /
 # attribution trailers). Pure-Rust check so it behaves identically on every
 # platform — `{1}` is the path to the commit-message file git passes in.
