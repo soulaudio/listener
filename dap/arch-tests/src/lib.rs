@@ -32,4 +32,5 @@
 //! next track's decoder lazily instead of holding it fully-built) would let
 //! `AUDIO_PATH_BUDGET` shrink further, but isn't needed to pass today.
 
+pub mod adr;
 pub mod candidates;
