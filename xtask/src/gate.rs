@@ -46,6 +46,10 @@ fn run_in(dir: &str, args: &[&str]) -> Result<()> {
 /// root workspace's clippy/tests stay red (tracked separately) and are
 /// deliberately never run here — see the module doc comment.
 pub fn precommit() -> Result<()> {
+    // Fail fast with a fix when the sibling soul-audio-core checkout can't
+    // satisfy dap/'s path deps — otherwise the dap fmt/clippy below die inside
+    // `cargo metadata` with a cryptic "failed to read .../crates/core/Cargo.toml".
+    crate::doctor::check_sibling()?;
     run_in(".", &["fmt", "--all", "--", "--check"])?;
     run_in("dap", &["fmt", "--all", "--", "--check"])?;
     run_in(

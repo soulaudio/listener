@@ -19,6 +19,7 @@
 // dap/ already needs stable/1.88+ for Embassy 0.6's let-chains).
 
 mod commit_msg;
+mod doctor;
 mod gate;
 mod hardware;
 
@@ -42,6 +43,10 @@ enum Commands {
         #[command(subcommand)]
         command: hardware::HwCommand,
     },
+    /// Check the dev environment: the sibling `soul-audio-core` checkout
+    /// satisfies `dap/`'s path deps (`crates/{core,engine,index}`). Run this
+    /// when a `cargo` command in `dap/` fails inside `cargo metadata`.
+    Doctor,
     /// Fast pre-commit gate (lefthook `pre-commit`): fmt-check both
     /// workspaces, clippy only the active dap/ workspace.
     Precommit,
@@ -61,6 +66,7 @@ fn main() -> Result<()> {
 
     match cli.command {
         Commands::Hardware { command } => hardware::run(command),
+        Commands::Doctor => doctor::run(),
         Commands::Precommit => gate::precommit(),
         Commands::Verify => gate::verify(),
         Commands::CheckCommitMsg { path } => commit_msg::check(&path),

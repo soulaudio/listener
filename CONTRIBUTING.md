@@ -28,6 +28,13 @@ git clone https://github.com/soulaudio/listener
 git clone https://github.com/soulaudio/core   # sibling, not nested
 ```
 
+> The sibling must sit at a revision with the shortened `crates/{core,engine,index}`
+> layout (at or after the pin in `.github/soul-audio-core.pin`). An older checkout
+> makes every `cargo` command in `dap/` die inside `cargo metadata` ("failed to
+> read .../crates/core/Cargo.toml"); **`cargo xtask doctor`** diagnoses that and
+> prints the exact `git -C ../soul-audio-core checkout …` to run. The `precommit`
+> and `verify` gates run this check first.
+
 Then the three workspaces, per [README.md](README.md#quick-start):
 
 ```sh
