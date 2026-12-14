@@ -49,6 +49,7 @@ Two rules govern the set:
 | [0012](0012-firmware-target-is-h7a3.md) | Firmware targets H7A3; production PCB modeled on H743 | `the_firmware_target_is_h7a3` |
 | [0013](0013-aac-is-not-decodable.md) | AAC/HE-AAC deliberately not decodable | `aac_decoder_is_never_enabled_on_the_dap` |
 | [0014](0014-hardware-slice-rules.md) | Hardware slice rules (`main.ato` sole namer; check builds) | `hardware_slices.rs` |
+| [0015](0015-zero-init-ram-for-ecc.md) | Firmware zero-inits RAM at boot for STM32H7 ECC | `the_firmware_zero_inits_ecc_ram` |
 
 Policy guards that fail the build but are **not** architecture boundaries —
 credential hygiene (`credentials_hygiene.rs`), release perf budgets, sourcing

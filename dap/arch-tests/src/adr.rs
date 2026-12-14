@@ -95,6 +95,11 @@ pub const HARDWARE_SLICE_RULES: Adr = Adr {
     slug: "hardware-slice-rules",
     title: "Hardware slice rules: main.ato sole namer; every module has a check build",
 };
+pub const ZERO_INIT_RAM: Adr = Adr {
+    id: "0015",
+    slug: "zero-init-ram-for-ecc",
+    title: "Firmware zero-inits RAM at boot for STM32H7 ECC",
+};
 
 /// Every registered ADR. `every_adr_is_registered` holds this in 1:1 agreement
 /// with the `docs/adr/` corpus, the README index, and `tools/adr-paths.sh`.
@@ -113,4 +118,5 @@ pub const ALL: &[&Adr] = &[
     &TARGET_IS_H7A3,
     &NO_AAC,
     &HARDWARE_SLICE_RULES,
+    &ZERO_INIT_RAM,
 ];
