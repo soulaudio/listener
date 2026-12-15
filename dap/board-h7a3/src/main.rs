@@ -117,7 +117,8 @@ fn mount_sd(spi: DevSpiBus, cs: Output<'static>) -> Option<&'static DevVolumeMgr
         }
     }
     // Card initialised at the init clock (num_bytes ran the identification sequence).
-    // Raise SPI to the run clock for throughput, then VERIFY with a raw block-0 read
+    // Raise SPI to the run clock for throughput, then VERIFY with a raw multi-block read
+    // (4 blocks — stresses sustained clocking on the hand-wired bus, not just one transfer)
     // (embedded-sdmmc keeps CRC on): a failure means the jumper wiring can't sustain it,
     // so fall back to the init clock rather than risk corrupt reads. Done BEFORE the card
     // moves into the VolumeManager (which then owns the SpiDevice). See ADR 0007 /
@@ -126,7 +127,7 @@ fn mount_sd(spi: DevSpiBus, cs: Output<'static>) -> Option<&'static DevVolumeMgr
     run_cfg.frequency = Hertz(devboard::SD_SPI_RUN_HZ);
     let mut active_hz = devboard::SD_SPI_INIT_HZ;
     if sdcard.spi(|dev| dev.bus_mut().set_config(&run_cfg)).is_ok() {
-        let mut probe = [Block::new()];
+        let mut probe: [Block; 4] = core::array::from_fn(|_| Block::new());
         if sdcard.read(&mut probe, BlockIdx(0)).is_ok() {
             active_hz = devboard::SD_SPI_RUN_HZ;
             obs::info!("sd: SPI re-clocked to {=u32} Hz (verified)", active_hz);
@@ -422,7 +423,10 @@ async fn main(_spawner: Spawner) {
     spi_cfg.frequency = Hertz(devboard::SD_SPI_INIT_HZ);
     let spi = Spi::new_blocking(p.SPI3, p.PC10, p.PC12, p.PC11, spi_cfg);
     let cs = Output::new(p.PC9, Level::High, Speed::VeryHigh);
-    obs::info!("board-h7a3: SPI3 @ 400 kHz on CN8 (PC10 SCK / PC12 MOSI / PC11 MISO), CS = PC9 — probing microSD");
+    obs::info!(
+        "board-h7a3: SPI3 @ {=u32} Hz init on CN8 (PC10 SCK / PC12 MOSI / PC11 MISO), CS = PC9 — probing microSD",
+        devboard::SD_SPI_INIT_HZ
+    );
 
     // Build the real storage port: mount the card, resolve the first track's name, and
     // construct the reused `storage-fat32` SdStorage. Storage is now REQUIRED (the App
@@ -437,8 +441,8 @@ async fn main(_spawner: Spawner) {
     // Dev-only storage benchmark (feature `bench`): TTFB + sustained throughput over RTT,
     // reading the largest file via the shared `&'static` VolumeManager. Run HERE, before
     // `SdStorage::new` holds volume 0 open (embedded-sdmmc won't open a volume twice); the
-    // bench opens/reads/closes its own. 400 kHz init clock now; Task 3 swaps in the real
-    // active clock once the re-clock lands.
+    // bench opens/reads/closes its own. The SPI is already at the active clock (mount_sd
+    // re-clocked and verified it), disclosed to the bench via ACTIVE_SD_HZ.
     #[cfg(feature = "bench")]
     bench::run(vm, ACTIVE_SD_HZ.load(core::sync::atomic::Ordering::Relaxed));
 

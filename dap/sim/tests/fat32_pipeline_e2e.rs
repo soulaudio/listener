@@ -293,4 +293,11 @@ fn seek_then_read_through_real_sd_storage() {
         n > 0,
         "no bytes read after seeking partway into the real SD source"
     );
+    // Byte-exact: the bytes at file offset 2048 must match the fixture, proving the
+    // seek landed at the right position (not just that *a* read succeeded).
+    assert_eq!(
+        &buf[..n],
+        &bytes[2048..2048 + n],
+        "bytes after SeekFrom::Start(2048) don't match the file — seek landed wrong"
+    );
 }
