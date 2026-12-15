@@ -19,6 +19,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+use dap_core::obs::{self, Health, HealthCheck};
 use dap_core::ports::Storage;
 use embedded_io::{BufRead, ErrorKind, ErrorType, Read, Seek, SeekFrom};
 use embedded_sdmmc::{
@@ -170,6 +171,7 @@ pub struct SdStorage<D: BlockDevice + 'static, T: TimeSource + 'static> {
     vm: &'static VolumeManager<D, T>,
     root: RawDirectory,
     names: &'static [&'static str],
+    last: Health,
 }
 
 impl<D: BlockDevice + 'static, T: TimeSource + 'static> SdStorage<D, T> {
@@ -185,7 +187,12 @@ impl<D: BlockDevice + 'static, T: TimeSource + 'static> SdStorage<D, T> {
     ) -> Result<Self, SdError> {
         let volume = vm.open_raw_volume(volume_idx).map_err(|_| SdError::Fs)?;
         let root = vm.open_root_dir(volume).map_err(|_| SdError::Fs)?;
-        Ok(Self { vm, root, names })
+        Ok(Self {
+            vm,
+            root,
+            names,
+            last: Health::Ok,
+        })
     }
 }
 
@@ -207,5 +214,32 @@ impl<D: BlockDevice + 'static, T: TimeSource + 'static> Storage for SdStorage<D,
             buf_len: 0,
             buf_cur: 0,
         })
+    }
+}
+
+impl<D: BlockDevice + 'static, T: TimeSource + 'static> HealthCheck for SdStorage<D, T> {
+    const COMPONENT: &'static str = "storage";
+
+    fn check(&mut self) -> Health {
+        let mut count: u32 = 0;
+        let res = self.vm.iterate_dir(self.root, |_entry| {
+            count += 1;
+            core::ops::ControlFlow::Continue(())
+        });
+        self.last = match res {
+            Ok(()) => {
+                obs::info!("[storage] root readable, {=u32} entries", count);
+                Health::Ok
+            }
+            Err(_) => {
+                obs::error!("[storage] root read failed");
+                Health::Failed("root read failed")
+            }
+        };
+        self.last
+    }
+
+    fn last(&self) -> Health {
+        self.last
     }
 }

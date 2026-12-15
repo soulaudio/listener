@@ -175,3 +175,15 @@ fn open_out_of_range_errors() {
     let mut st = storage();
     assert!(matches!(st.open(9), Err(SdError::OutOfRange)));
 }
+
+#[test]
+fn health_check_reports_ok_on_a_mounted_card() {
+    use dap_core::obs::{Health, HealthCheck};
+    let mut st = storage();
+    assert_eq!(st.check(), Health::Ok);
+    assert_eq!(st.last(), Health::Ok);
+    assert_eq!(
+        <SdStorage<RamDisk, DummyTime> as HealthCheck>::COMPONENT,
+        "storage"
+    );
+}

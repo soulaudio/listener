@@ -18,6 +18,13 @@ embedded-sdmmc = { version = "0.10", default-features = false }
 embedded-io = "0.6"
 # The Storage port this adapter implements.
 dap-core = { path = "../core" }
+# Routes the `obs` logging facade to defmt-RTT on-target (optional, see [features]).
+defmt = { version = "1", optional = true }
+
+[features]
+# Route this adapter's `obs` logging to defmt (and turn on dap-core's facade).
+# Off for host tests, where the obs macros are no-ops.
+defmt = ["dep:defmt", "dap-core/defmt"]
 
 [dev-dependencies]
 # Independent FAT implementation — used ONLY in tests to GENERATE a partitioned
