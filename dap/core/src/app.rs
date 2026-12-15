@@ -21,13 +21,15 @@
 use core::fmt::Write as _;
 
 use heapless::String;
-use soul_audio_core::{DeckState, Progress, Quality, Sink};
+use soul_audio_core::{BufSource, DeckState, Progress, Quality, Sink};
 
 use eink_ui::refresh::DirtyTracker;
 
 use crate::audio::AudioPlayer;
 use crate::display::refresh::{FrameChange, RefreshAction, RefreshDecider};
 use crate::display::{Display, DisplayError};
+use crate::doctor::SystemHealth;
+use crate::obs::{Health, HealthCheck};
 use crate::ports::{Controls, InputEvent, Power, Storage};
 use crate::power::{PowerConfig, PowerEvent, PowerService};
 use crate::screens::now_playing::{self, NowPlayingView};
@@ -438,6 +440,78 @@ impl<
     pub fn refresh_state(&self) -> &RefreshDecider {
         &self.refresh
     }
+}
+
+impl<S, St, Pcm, Pw, C, D, const PRELOAD: usize> App<S, St, Pcm, Pw, C, D, PRELOAD>
+where
+    S: Sink + HealthCheck,
+    St: Storage + HealthCheck,
+    Pcm: AsRef<[i32]> + AsMut<[i32]>,
+    Pw: Power + HealthCheck,
+    C: Controls + HealthCheck,
+    D: Display + HealthCheck,
+{
+    /// Boot sweep: run every unit `check()` and the integration checks, log a
+    /// one-glance summary via `obs`, and return the rollup. Touches hardware.
+    pub fn run_doctor(&mut self) -> SystemHealth {
+        let mut sys = SystemHealth::new();
+
+        let units = [
+            (S::COMPONENT, self.player.sink_mut().check()),
+            (St::COMPONENT, self.player.storage_mut().check()),
+            (Pw::COMPONENT, self.power.check()),
+            (C::COMPONENT, self.controls.check()),
+            (D::COMPONENT, self.display.check()),
+        ];
+        for (name, h) in units {
+            crate::obs::info!("[doctor] unit {=str}: {=u8}", name, h.rank());
+            sys.push(name, h);
+        }
+
+        let integ = match self.player.storage_mut().open(0) {
+            Ok(mut src) => match probe_fill_buf(&mut src) {
+                Ok(true) => Health::Ok,
+                Ok(false) => Health::Degraded("empty read"),
+                Err(()) => Health::Failed("read failed"),
+            },
+            Err(_) => Health::Failed("open(0) failed"),
+        };
+        crate::obs::info!("[doctor] integ storage->decode: {=u8}", integ.rank());
+        sys.push("storage->decode", integ);
+
+        crate::obs::info!("[doctor] worst: {=u8}", sys.worst().rank());
+        sys
+    }
+
+    /// Live rollup from cached `last()` values — cheap, no hardware I/O.
+    pub fn system_health(&self) -> SystemHealth {
+        let mut sys = SystemHealth::new();
+        sys.push(S::COMPONENT, self.player.sink().last());
+        sys.push(St::COMPONENT, self.player.storage().last());
+        sys.push(Pw::COMPONENT, self.power.last());
+        sys.push(C::COMPONENT, self.controls.last());
+        sys.push(D::COMPONENT, self.display.last());
+        sys
+    }
+}
+
+/// Peek `src`'s leading buffer without consuming it (via [`BufSource::fill_buf`],
+/// which `src` has through its `Storage::Source: BufSource` bound), reporting
+/// whether a decode could proceed — the `storage->decode` integration check's
+/// read probe in [`App::run_doctor`].
+///
+/// A free function with its own direct `Src: BufSource` bound, rather than
+/// calling `fill_buf` straight on an `St::Source`-typed value in
+/// `run_doctor`: Rust only extends a trait's supertrait methods (`fill_buf`
+/// lives on `BufSource`'s `BufRead` supertrait) into scope for a bound
+/// declared directly on the enclosing item's own type parameter — not
+/// through an associated-type projection reached via a different trait's
+/// (`Storage`'s) declaration two hops away. Isolating the call here, over a
+/// type parameter bound right on this function, is what makes `fill_buf`
+/// resolve without pulling in `embedded-io` as a direct dependency just to
+/// name `BufRead` in a `use`.
+fn probe_fill_buf<Src: BufSource>(src: &mut Src) -> Result<bool, ()> {
+    src.fill_buf().map(|buf| !buf.is_empty()).map_err(|_| ())
 }
 
 /// Convert a per-channel source-frame count to whole seconds at
@@ -871,5 +945,42 @@ mod tests {
             app.tick(0);
             assert!(app.render(0).is_ok());
         });
+    }
+}
+
+#[cfg(all(test, feature = "stub"))]
+mod doctor_tests {
+    use super::*;
+    use crate::obs::Health;
+    use crate::stub::{StubControls, StubDisplay, StubPower, StubSink, StubStorage};
+
+    fn stub_app() -> App<StubSink, StubStorage, [i32; 16], StubPower, StubControls, StubDisplay, 0>
+    {
+        App::new(
+            StubSink,
+            StubStorage,
+            StubPower,
+            StubControls,
+            StubDisplay,
+            AppConfig::default(),
+            || [0i32; 16],
+        )
+    }
+
+    #[test]
+    fn run_doctor_passes_units_but_fails_storage_integration_on_stub_media() {
+        let mut app = stub_app();
+        let h = app.run_doctor();
+        let integ = h
+            .iter()
+            .find(|(name, _)| *name == "storage->decode")
+            .map(|(_, hh)| hh);
+        assert_eq!(integ, Some(Health::Failed("open(0) failed")));
+        assert_eq!(h.worst(), Health::Failed("open(0) failed"));
+        let live = app.system_health();
+        assert!(live
+            .iter()
+            .filter(|(n, _)| *n != "storage->decode")
+            .all(|(_, hh)| hh.is_ok()));
     }
 }

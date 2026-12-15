@@ -258,4 +258,14 @@ impl<S: Sink, St: Storage, Pcm: AsRef<[i32]> + AsMut<[i32]>, const PRELOAD: usiz
     pub fn sink_mut(&mut self) -> &mut S {
         self.engine.deck_mut().sink_mut()
     }
+
+    /// Shared ref to the storage adapter (for health checks / diagnostics).
+    pub fn storage(&self) -> &St {
+        &self.storage
+    }
+
+    /// Mutable ref to the storage adapter (for health checks / diagnostics).
+    pub fn storage_mut(&mut self) -> &mut St {
+        &mut self.storage
+    }
 }
