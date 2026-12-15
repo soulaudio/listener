@@ -17,7 +17,8 @@ All firmware logging goes through `dap_core::obs::{info,warn,error}!`. `defmt` i
 named in exactly one place — `dap-core/src/obs.rs`, where the facade lives — and is
 an optional dependency that compiles to a no-op on host builds. Raw `defmt::<level>!`,
 `log::<level>!`, and `print!/println!/eprint!/eprintln!` are banned in the firmware
-crate `src` trees (`dap-core` except `obs.rs`, `storage-fat32`, `board-h7a3`).
+crate `src` trees (`dap-core` except `obs.rs`, `storage-fat32`, `board-h7a3`,
+`eink-ssd1677`).
 `defmt::Debug2Format`/`Display2Format` are formatting adapters (types), not logging
 calls, and may be passed as arguments to `obs::` macros.
 

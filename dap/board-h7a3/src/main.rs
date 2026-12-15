@@ -209,18 +209,20 @@ const PRELOAD: usize = 0;
 /// the sound (no `unsafe`) way to hand out a real `&'static mut [i32]` with no
 /// allocator (same pattern `dap-sim`'s `tests/static_placement.rs`'s `PLAYER_CELL`).
 ///
-/// `AudioPlayer::pump` calls `scratch_fn` *after* `Storage::open` succeeds and the
-/// container probes as a decodable format. With the real `SdStorage` wired that
-/// path is reachable, but the queued track 0 is the card's first readable file
-/// (e.g. `AUTORUN.INF`), not audio, so `open_seekable` fails the format probe before
-/// any decoder (and thus `board_scratch`) is created -- the board runs steadily
-/// without calling it (verified on hardware).
+/// `AudioPlayer::pump` evaluates `scratch_fn` eagerly, as an argument to
+/// `open_seekable`, once `Storage::open` succeeds. With the real `SdStorage` wired,
+/// `open(0)` succeeds, so `board_scratch()` IS called -- exactly once, on the first
+/// pump -- just before `open_seekable`'s format probe rejects the non-audio track 0
+/// (the card's first readable file, e.g. `AUTORUN.INF`). The engine then latches that
+/// failed open (`pending` stays set), so track 0 is never re-opened and
+/// `board_scratch` is not called again; the board runs steadily (verified on hardware).
 ///
 /// CAVEAT before real playback: `board_scratch` is `StaticCell::init`, which panics
-/// if called twice. Safe while storage always failed; with real audio it holds only
-/// for a single resident decoder that never re-opens. A track that advances/loops
-/// would re-enter `scratch_fn` and panic -- the scratch must become reusable across
-/// opens before playback lands. Tracked as a follow-up.
+/// if called twice. It survives today only because that one call is the only one; a
+/// real audio track that advances or loops would open again, re-enter `scratch_fn`,
+/// and panic. The scratch must become reusable across opens before playback lands --
+/// as must `AudioPlayer::pump` abandoning a failed open, since it currently leaves
+/// `pending` latched and the queue cannot advance past a bad track. Tracked as follow-ups.
 static SCRATCH: StaticCell<[i32; soul_audio_core::decoder_scratch_len()]> = StaticCell::new();
 
 fn board_scratch() -> &'static mut [i32] {

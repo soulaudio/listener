@@ -5,7 +5,15 @@ use dap_arch_tests::adr;
 use std::path::{Path, PathBuf};
 
 /// Firmware crate `src` roots that must log only through `obs`.
-const FIRMWARE_SRC_DIRS: &[&str] = &["core/src", "storage-fat32/src", "board-h7a3/src"];
+const FIRMWARE_SRC_DIRS: &[&str] = &[
+    "core/src",
+    "storage-fat32/src",
+    "board-h7a3/src",
+    // The real SSD1677 e-ink display driver (Phase E). No logging yet, but it is a
+    // firmware adapter that lands in the board, so the facade rule covers it now —
+    // before its logging is written.
+    "eink-ssd1677/src",
+];
 
 /// Banned substrings (logging that is not the `obs` facade). `defmt::Debug2Format` /
 /// `defmt::Display2Format` are TYPES (formatting adapters), not logging — not banned.
@@ -56,7 +64,15 @@ fn the_firmware_logs_only_through_obs() {
         if path.file_name().and_then(|n| n.to_str()) == Some("obs.rs") {
             continue;
         }
-        let src = std::fs::read_to_string(&path).expect("readable");
+        // Strip full-line comments so a doc comment or prose that mentions a banned
+        // form (e.g. the word `println!` in a sentence) cannot spuriously fail the
+        // build — same approach as firmware_layering's `code_only`.
+        let raw = std::fs::read_to_string(&path).expect("readable");
+        let src: String = raw
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
         for pat in BANNED {
             assert!(
                 !src.contains(pat),

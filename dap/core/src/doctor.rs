@@ -22,9 +22,16 @@ impl SystemHealth {
             entries: Vec::new(),
         }
     }
-    /// Record one result. Silently drops past `CAP` (never panics on-target).
+    /// Record one result. Silently drops past `CAP` on-target (never panics), but
+    /// `debug_assert`s on overflow: a dropped entry could hide a `Failed` and make
+    /// `worst()` report a false green, so a slice that grows past `CAP` must raise it.
     pub fn push(&mut self, name: &'static str, h: Health) {
-        let _ = self.entries.push((name, h));
+        if self.entries.push((name, h)).is_err() {
+            debug_assert!(
+                false,
+                "SystemHealth exceeded CAP — raise it; a dropped entry can hide a Failed"
+            );
+        }
     }
     /// The worst `Health` across all entries (`Ok` if empty).
     pub fn worst(&self) -> Health {
