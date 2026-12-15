@@ -1,0 +1,80 @@
+# embedded-debugger-mcp target config for this repo.
+# Consumed by the `embedded-debugger` MCP server (see .mcp.json and
+# docs/hardware/MCP-TOOLING.md). The `connect` tool still takes an explicit chip,
+# but this file holds the shared defaults for the NUCLEO-H7A3ZI-Q dev board.
+
+[server]
+max_sessions = 5
+session_timeout_seconds = 3600
+
+[debugger]
+default_speed_khz = 4000
+connection_timeout_ms = 5000
+retry_count = 3
+probe_discovery_timeout_ms = 2000
+halt_on_connect = true
+reset_on_connect = false
+# The on-board ST-LINK wires NRST, so connect-under-reset is the robust default
+# (it also sidesteps a running firmware that reconfigured a debug-adjacent pin).
+connect_under_reset = true
+default_reset_type = "hardware"
+
+[rtt]
+buffer_size = 1024
+poll_interval_ms = 10
+max_channels = 16
+scan_timeout_ms = 1000
+scan_memory = true
+scan_ram_only = true
+
+[memory]
+max_read_size = 65536
+max_write_size = 4096
+cache_enable = true
+cache_size = 1048576
+
+[flash]
+default_erase_timeout_ms = 30000
+default_program_timeout_ms = 60000
+verify_after_program = true
+# Reflashing a throwaway dev board constantly — erase is allowed here. Reconsider
+# for any production target.
+allow_erase = true
+max_binary_size = 10485760
+
+[security]
+# Dev board: flashing (erase+program) is routine, so it's enabled. Memory writes
+# stay OFF (poking arbitrary peripheral registers can misconfigure the chip) —
+# flip to true only for a specific debugging need. Flash writes are scoped to the
+# firmware build output so `flash_program` can't reach arbitrary files.
+allow_flash_erase = true
+allow_memory_write = false
+restrict_memory_access = false
+allowed_file_paths = ["dap/target/thumbv7em-none-eabihf"]
+max_file_size = 10485760
+
+# ---------------------------------------------------------------------------
+# NUCLEO-H7A3ZI-Q (MB1363): STM32H7A3ZITxQ, Cortex-M7, 2 MB flash. RAM region is
+# the 1 MB AXI SRAM at 0x24000000 that memory.x links (the stack + statics live
+# there; see dap/board-h7a3/memory.x). probe-rs resolves the flash algorithm from
+# the chip name; the region table here documents the map and bounds memory ops.
+# ---------------------------------------------------------------------------
+[targets.stm32h7a3]
+name = "NUCLEO-H7A3ZI-Q"
+chip = "STM32H7A3ZITxQ"
+architecture = "Cortex-M7"
+flash_size = 2097152
+ram_size = 1048576
+flash_algorithm = "STM32H7Ax"
+
+[[targets.stm32h7a3.memory_regions]]
+name = "Flash"
+start = 134217728
+end = 136314879
+access = "rx"
+
+[[targets.stm32h7a3.memory_regions]]
+name = "AXI_SRAM"
+start = 603979776
+end = 605028351
+access = "rwx"

@@ -150,6 +150,24 @@ cargo embed --release
 cargo test --features hardware
 ```
 
+**Hardware knowledge base** (look these up, don't re-derive — cited to ST docs):
+- [`docs/hardware/BOARD-H7A3-REFERENCE.md`](docs/hardware/BOARD-H7A3-REFERENCE.md) —
+  authoritative board facts: memory map, ECC scope, 5 V-tolerance, jumpers (JP1-5), LEDs
+  (LD4/5/6), SWD/boot/RDP, bootloader (UART/DFU pins), solder bridges, SPI_B + power pinouts.
+- [`docs/hardware/DEBUG-RECOVERY-PLAYBOOK.md`](docs/hardware/DEBUG-RECOVERY-PLAYBOOK.md) —
+  the deterministic "won't connect / won't flash" decision tree + prevention (ESD,
+  power sequencing, 5 V hazards). Follow it in order before concluding a board is dead.
+- [`docs/hardware/STM32H7A3-SOURCES.md`](docs/hardware/STM32H7A3-SOURCES.md) — the source
+  index: every ST doc (UM2408, DS13195, AN2606, RM0455, AN5342, AN3155) with revision,
+  table/section, URL, and the open discrepancies still to verify.
+
+**MCP debug/reference tooling** (project-scoped, in `.mcp.json`): the
+`embedded-debugger` server drives probe-rs as tools — flash, defmt-RTT, memory,
+breakpoints, and Cortex-M `diagnose_fault`/`unwind_exception` — and `stm32-docs`
+serves STM32 reference search (semantic RAG over ST docs — the "index the datasheets"
+layer). Setup, prerequisites, and safety gates:
+[`docs/hardware/MCP-TOOLING.md`](docs/hardware/MCP-TOOLING.md).
+
 ### Code Quality
 ```bash
 # Format check
