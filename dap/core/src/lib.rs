@@ -13,6 +13,7 @@ pub mod app;
 pub mod audio;
 pub mod display;
 pub mod firmware;
+pub mod obs;
 pub mod ports;
 pub mod power;
 pub mod screens;

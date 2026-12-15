@@ -15,8 +15,13 @@ description = "Board-agnostic DAP logic and ports (no_std, no embassy; usable fr
 # types, so they don't pollute the default build/doc surface.
 [features]
 stub = []
+# `defmt`: route the `obs` facade to defmt-RTT. Off for host builds (the macros
+# become no-ops). board-h7a3's `hardware` feature turns it on; defmt-rtt there
+# provides the global logger.
+defmt = ["dep:defmt"]
 
 [dependencies]
+defmt = { version = "1", optional = true }
 # default-features = false set at the workspace level (dap/Cargo.toml).
 soul-audio-core = { workspace = true }
 soul-audio-engine = { workspace = true }
