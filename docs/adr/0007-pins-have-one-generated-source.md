@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14 (recorded; the decision predates this record)
-- Enforced by: `the_pinmap_is_current`, `the_board_takes_its_pins_from_the_generated_map` (`dap/arch-tests/tests/hardware_slices.rs`)
+- Enforced by: `the_pinmap_is_current`, `the_board_takes_its_pins_from_the_generated_map`, `the_devboard_pins_the_board_uses_are_declared_in_the_profile` (`dap/arch-tests/tests/hardware_slices.rs`)
 
 ## Context
 
@@ -23,7 +23,10 @@ but only via the generated map.
 The generated Rust is committed (not built at runtime) so a pin change —
 `("CS_NEG", "1")` — lands in a reviewable diff where a reader with the datasheet
 can catch a transposition. `the_pinmap_is_current` runs the generator with
-`--check`; `the_board_takes_its_pins_from_the_generated_map` forbids hand-written
-pin constants in the board crate. The NUCLEO dev board adds a *second* profile to
-this scheme (see the dev-board slice), hand-authored and gated rather than
-generated, because it has no `.ato`. See ADR 0007.
+`--check`; `the_board_takes_its_pins_from_the_generated_map` requires the board crate to
+read its pins from a `dap_hw_spec` source rather than hand-writing them. The
+NUCLEO dev board adds a *second* such source — `dap-hw-spec/src/devboard.rs`,
+hand-authored (it has no `.ato`) and gated by
+`the_devboard_pins_the_board_uses_are_declared_in_the_profile`, which fails the
+build if `board-h7a3` names a pin the profile does not declare — so the firmware
+and the hand-wiring cannot drift.

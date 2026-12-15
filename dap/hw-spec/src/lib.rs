@@ -46,6 +46,10 @@
 #![forbid(unsafe_code)]
 
 pub mod budget;
+/// Hand-authored pin profile for the NUCLEO-H7A3ZI-Q dev board, which has no
+/// `.ato` to generate from (ADR 0007). The board crate reads its dev-board pins
+/// only from here; an arch-test gates the two against drift.
+pub mod devboard;
 pub mod invariants;
 pub mod licensing;
 pub mod parametric;

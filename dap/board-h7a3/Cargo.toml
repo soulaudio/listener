@@ -22,7 +22,8 @@ publish = false
 [features]
 hardware = ["dep:embassy-executor", "dep:embassy-time", "dep:embassy-stm32",
             "dep:cortex-m-rt", "dep:cortex-m", "dep:defmt", "dep:defmt-rtt", "dep:panic-probe",
-            "dep:soul-audio-core", "dep:static_cell", "dep:dap-core"]
+            "dep:soul-audio-core", "dep:static_cell", "dep:dap-core", "dep:dap-hw-spec",
+            "dep:embedded-sdmmc", "dep:embedded-hal-bus", "dep:storage-fat32", "dep:embedded-io"]
 
 [[bin]]
 name = "board-h7a3"
@@ -64,6 +65,11 @@ soul-audio-core = { workspace = true, optional = true }
 # StubDisplay) this crate wires up until Phase E's real hardware drivers
 # exist -- see `dap-core/src/stub.rs`.
 dap-core = { path = "../core", features = ["stub"], optional = true }
+# The hand-authored NUCLEO dev-board pin profile (ADR 0007). The board reads its
+# SPI/SD pins from `dap_hw_spec::devboard` rather than hand-writing them; no_std,
+# dep-free. `the_devboard_pins_the_board_uses_are_declared_in_the_profile` gates
+# this against drift.
+dap-hw-spec = { path = "../hw-spec", optional = true }
 # Externalized decoder scratch storage (see soul-audio-core's
 # `decoder_scratch_len`/`open`): the board needs a `&'static mut [i32]` to
 # hand `open()` without an allocator. `StaticCell` is this repo's established
@@ -72,6 +78,19 @@ dap-core = { path = "../core", features = ["stub"], optional = true }
 # way to get a sound `&'static mut` out of a `static`. Version matches
 # `dap/sim`'s dev-dependency (already resolved in this workspace's Cargo.lock).
 static_cell = { version = "2", optional = true }
+# Storage bring-up (Phase E, storage slice): talk to the PmodMicroSD over SPI3.
+# `embedded-sdmmc` provides `SdCard` (an SPI `BlockDevice`) + the FAT32 VolumeManager
+# `storage-fat32` is generic over; `embedded-hal-bus`'s `ExclusiveDevice` turns the
+# embassy blocking `Spi` + a CS `Output` into the embedded-hal 1.0 `SpiDevice` SdCard
+# wants. default-features = false keeps it no_std/no-log (matches `storage-fat32`).
+embedded-sdmmc   = { version = "0.10", default-features = false, optional = true }
+embedded-hal-bus = { version = "0.3", optional = true }
+# The board-agnostic Storage adapter (SdStorage/SdSource over any BlockDevice) — the
+# REUSED file logic. The board only supplies the concrete SPI block device above; the
+# production board swaps that and keeps this unchanged. `embedded-io` is for the
+# `Read` trait on the `SdSource` this returns.
+storage-fat32 = { path = "../storage-fat32", optional = true }
+embedded-io   = { version = "0.6", optional = true }
 
 # cortex-m and cortex-m-rt are link-time dependencies (the reset vector / entry
 # point via #[cortex_m_rt::entry], and the critical-section-single-core impl) —

@@ -35,3 +35,20 @@ fault. Related operational note (not this ADR's rule): flash `--release` — the
 debug build over-uses the stack (budgets in [ADR 0006](0006-stack-headroom-is-measured.md)
 are measured optimized) and, with flip-link disabled, overflows into a HardFault.
 See ADR 0015.
+
+## Correction — ECC scope (2026-12-14, sourced re-review)
+
+The Context above is **factually wrong that the AXI SRAM is ECC-protected.** A cited
+multi-document review (AN5342 Rev 9 §2.2 + RM0455 Rev 13 §3.2, both verbatim) establishes:
+on **STM32H7Ax/H7Bx only the TCMs (ITCM 64-bit, DTCM 32-bit) and the Cortex-M7 caches are
+ECC-protected; AXI-SRAM, AHB-SRAM, SRD and backup SRAM are NOT** (the family table marks
+AXI = `X` for H7Ax). Our `memory.x` links the stack+statics into AXI-SRAM — which has no
+ECC — so a cold-boot *read* of uninitialised AXI-SRAM cannot raise an ECC bus fault.
+
+**The decision stands** (`zero-init-ram` is enabled; the device boots on silicon — empirically
+verified), but the **mechanism is open**: the real cause of the pre-`main` HardFault was not
+AXI-SRAM ECC. Likely candidates to investigate: an uninitialised read of ECC-protected **ITCM/
+DTCM** (anything cortex-m-rt / the vector table / embassy places there), or a non-ECC cause the
+full-RAM zero-fill incidentally cleared. **TODO:** re-derive the fault and rewrite this ADR's
+Context. Evidence + citations: [`docs/hardware/STM32H7A3-SOURCES.md`](../hardware/STM32H7A3-SOURCES.md)
+§ECC + discrepancy 1.

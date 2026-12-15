@@ -1,0 +1,72 @@
+//! Hand-authored pin profile for the **NUCLEO-H7A3ZI-Q bring-up board**.
+//!
+//! The production board's pins are a schematic fact, generated from the `.ato`
+//! design into [`crate::pinmap`]. The NUCLEO dev board has no `.ato` — it is
+//! hand-wired with jumpers — so its pin assignments live here, hand-authored and
+//! **gated** (ADR 0007): `board-h7a3` reads its dev-board pins only from this
+//! profile, and `the_devboard_pins_the_board_uses_are_declared_in_the_profile`
+//! (in `dap-arch-tests`) fails the build if the board names a pin this profile
+//! does not. Re-wiring is a one-line edit here, in a reviewable diff.
+//!
+//! Pin designators are `&str` (matching [`crate::pinmap`]); this crate carries no
+//! deps and stays `no_std`.
+
+/// One dev-board signal → MCU pin, with the physical header hole it is wired to.
+#[derive(Debug, Clone, Copy)]
+pub struct DevPin {
+    /// Signal name, e.g. `"SCK"`.
+    pub signal: &'static str,
+    /// STM32 pin designator, e.g. `"PC10"`.
+    pub pin: &'static str,
+    /// Physical dev-board header location, e.g. `"CN8-6"`.
+    pub header: &'static str,
+}
+
+impl DevPin {
+    /// The pin a signal is on, or `None` if this profile does not declare it.
+    #[must_use]
+    pub fn lookup(profile: &[DevPin], signal: &str) -> Option<&'static str> {
+        let mut i = 0;
+        while i < profile.len() {
+            if str_eq(profile[i].signal, signal) {
+                return Some(profile[i].pin);
+            }
+            i += 1;
+        }
+        None
+    }
+}
+
+/// Byte compare so the lookup stays `const`-friendly and dep-free, mirroring
+/// [`crate::pinmap`]'s own `str_eq`.
+fn str_eq(a: &str, b: &str) -> bool {
+    a.as_bytes() == b.as_bytes()
+}
+
+/// microSD card over **SPI3**, wired on the black **CN8** Zio header (the SDMMC
+/// row). SCK/MISO/MOSI are SPI3's PC10/PC11/PC12 alternate-function pins
+/// (SDMMC_D2/D3/CK, broken out directly on CN8 with no solder bridge — UM2408
+/// Rev 6 §CN8); CS is a plain GPIO on PC9. See
+/// `docs/hardware/BOARD-H7A3-REFERENCE.md`.
+pub const SD_SPI3: &[DevPin] = &[
+    DevPin {
+        signal: "CS",
+        pin: "PC9",
+        header: "CN8-4",
+    },
+    DevPin {
+        signal: "SCK",
+        pin: "PC10",
+        header: "CN8-6",
+    },
+    DevPin {
+        signal: "MISO",
+        pin: "PC11",
+        header: "CN8-8",
+    },
+    DevPin {
+        signal: "MOSI",
+        pin: "PC12",
+        header: "CN8-10",
+    },
+];

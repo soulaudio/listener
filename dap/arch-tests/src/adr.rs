@@ -100,6 +100,11 @@ pub const ZERO_INIT_RAM: Adr = Adr {
     slug: "zero-init-ram-for-ecc",
     title: "Firmware zero-inits RAM at boot for STM32H7 ECC",
 };
+pub const SMPS_SUPPLY: Adr = Adr {
+    id: "0016",
+    slug: "h7-smps-power-supply",
+    title: "Firmware sets DirectSMPS to match the NUCLEO-H7A3ZI-Q power hardware",
+};
 
 /// Every registered ADR. `every_adr_is_registered` holds this in 1:1 agreement
 /// with the `docs/adr/` corpus, the README index, and `tools/adr-paths.sh`.
@@ -119,4 +124,5 @@ pub const ALL: &[&Adr] = &[
     &NO_AAC,
     &HARDWARE_SLICE_RULES,
     &ZERO_INIT_RAM,
+    &SMPS_SUPPLY,
 ];

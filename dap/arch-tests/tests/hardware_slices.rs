@@ -399,13 +399,11 @@ fn the_pinmap_is_current() {
 ///
 /// `the_firmware_core_names_no_pin_or_peripheral` already forbids pin literals
 /// inside `dap-core`. This covers the other half: the board crate is *allowed*
-/// to name pins — choosing them is its job — but it must take them from
-/// `dap_hw_spec::pinmap`, so the schematic stays the single source.
-///
-/// Trivially satisfied today: `board-h7a3` has no drivers yet and names no pins
-/// at all. That is the right time to fix the direction, because the alternative
-/// is discovering a hand-written `const CS: Pin = PA4` after the board is
-/// fabricated and the schematic says PA5.
+/// to name pins — choosing them is its job — but it must take them from a
+/// `dap_hw_spec` source: the generated `pinmap` (production, from the `.ato`) or
+/// the hand-authored `devboard` profile (the NUCLEO bring-up board, which has no
+/// `.ato`). Either way the pin assignment has one home, so a hand-written
+/// `const CS = PA4` cannot drift from the board that is actually fabricated/wired.
 #[test]
 fn the_board_takes_its_pins_from_the_generated_map() {
     let board = concat!(env!("CARGO_MANIFEST_DIR"), "/../board-h7a3/src");
@@ -436,7 +434,7 @@ fn the_board_takes_its_pins_from_the_generated_map() {
                         .is_some_and(|d| d.is_ascii_digit())
             })
         });
-        if names_a_pin && !code.contains("pinmap") {
+        if names_a_pin && !(code.contains("pinmap") || code.contains("devboard")) {
             offenders.push(
                 path.file_name()
                     .and_then(|n| n.to_str())
@@ -451,6 +449,62 @@ fn the_board_takes_its_pins_from_the_generated_map() {
          Pins live in the .ato component definitions and reach Rust only through the \
          generated map. A hand-written pin constant is a second source of truth, and the \
          copy that loses is the one that is not driving the netlist."
+    );
+}
+
+/// ADR 0007, dev-board half: the NUCLEO board has no `.ato`, so its pins are
+/// hand-authored in `dap-hw-spec/src/devboard.rs`. Every pin `board-h7a3` names
+/// must be declared there, so the firmware and the hand-wiring cannot drift —
+/// the gate the generated `pinmap` gets from `the_pinmap_is_current`.
+#[test]
+fn the_devboard_pins_the_board_uses_are_declared_in_the_profile() {
+    let board_main = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../board-h7a3/src/main.rs"
+    ))
+    .expect("board-h7a3/src/main.rs must exist");
+    let profile = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../hw-spec/src/devboard.rs"
+    ))
+    .expect("hw-spec/src/devboard.rs must exist");
+
+    // Code only (drop full-line comments), then collect every P[A-K]<digits> pin
+    // token, using the same rule as `the_board_takes_its_pins_from_the_generated_map`.
+    let code: String = board_main
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let b = code.as_bytes();
+    let mut undeclared = std::collections::BTreeSet::new();
+    let mut i = 0;
+    while i < b.len() {
+        let is_pin_start = b[i] == b'P'
+            && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'))
+            && i + 2 < b.len()
+            && (b'A'..=b'K').contains(&b[i + 1])
+            && b[i + 2].is_ascii_digit();
+        if is_pin_start {
+            let mut j = i + 2;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            let token: String = b[i..j].iter().map(|&c| c as char).collect();
+            if !profile.contains(&token) {
+                undeclared.insert(token);
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+
+    assert!(
+        undeclared.is_empty(),
+        "board-h7a3 names dev-board pins not declared in dap-hw-spec/src/devboard.rs: \
+         {undeclared:?}\nThe NUCLEO board is hand-wired (no .ato); every pin it uses must be \
+         declared in the dev-board profile so the firmware and the wiring cannot drift (ADR 0007)."
     );
 }
 

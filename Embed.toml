@@ -1,5 +1,7 @@
 [default.general]
-chip = "STM32H743ZITx"
+# NUCLEO-H7A3ZI-Q (MB1363). Keep in lockstep with the probe-rs runner in
+# dap/board-h7a3/.cargo/config.toml and the `target_is_h7a3` arch test.
+chip = "STM32H7A3ZITxQ"
 
 [default.reset]
 halt_afterwards = false

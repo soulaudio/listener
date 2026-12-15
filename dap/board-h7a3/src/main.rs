@@ -10,18 +10,178 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-use defmt::info;
+use defmt::{error, info};
 use defmt_rtt as _;
 use panic_probe as _;
 
 use embassy_executor::Spawner;
-use embassy_time::{Duration, Timer};
+use embassy_stm32::gpio::{Level, Output, Speed};
+use embassy_stm32::mode::Blocking;
+use embassy_stm32::spi::mode::Master;
+use embassy_stm32::spi::{Config as SpiConfig, Spi};
+use embassy_stm32::time::Hertz;
+use embassy_time::{Delay, Duration, Timer};
+use embedded_hal_bus::spi::ExclusiveDevice;
+use embedded_io::Read;
+use embedded_sdmmc::{SdCard, ShortFileName, TimeSource, Timestamp, VolumeIdx, VolumeManager};
 use static_cell::StaticCell;
 
 use dap_core::app::{App, AppConfig};
 use dap_core::display::refresh::RefreshAction;
 use dap_core::firmware;
+use dap_core::ports::Storage as _;
 use dap_core::stub::{StubControls, StubDisplay, StubPower, StubSink, StubStorage};
+use dap_hw_spec::devboard;
+use storage_fat32::SdStorage;
+
+/// A fixed timestamp source for the FAT layer. FAT records a write time on every
+/// file it creates/modifies; this firmware only opens files read-only, so the value
+/// is never written to the card — a constant is correct and avoids pulling an RTC
+/// into the storage path. Shared by the bring-up probe and the real `App` storage.
+struct FixedTime;
+impl TimeSource for FixedTime {
+    fn get_timestamp(&self) -> Timestamp {
+        Timestamp {
+            year_since_1970: 55,
+            zero_indexed_month: 0,
+            zero_indexed_day: 0,
+            hours: 0,
+            minutes: 0,
+            seconds: 0,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Storage: a THIN board adapter + the reused `storage-fat32` logic.
+//
+// The split that matters for "change configs, not logic, for production": the ONLY
+// storage code specific to this dev board is `mount_sd` and the type aliases just
+// below — they name this board's SPI peripheral and pins and build the SD card as a
+// `BlockDevice`. Everything the firmware does with files afterwards — resolve a
+// track, open it, read/seek the decodable byte stream — lives in the board-agnostic
+// `storage-fat32` crate (`SdStorage`/`SdSource`) and the decoders, and is reused
+// verbatim. Moving to the production board, or swapping the SPI PmodMicroSD for
+// native 4-bit SDMMC, changes `mount_sd` + these aliases and nothing downstream.
+// ---------------------------------------------------------------------------
+
+/// The concrete block device for THIS board's wiring: an SPI SD card on SPI3
+/// (`SPI_B`: PB3 SCK / PB5 MOSI / PB4 MISO), behind an `ExclusiveDevice` (CS = PA4).
+/// Production redefines these aliases; `SdStorage<DevSdCard, FixedTime>` downstream
+/// stays identical.
+type DevSpiBus = Spi<'static, Blocking, Master>;
+type DevSpiDevice = ExclusiveDevice<DevSpiBus, Output<'static>, Delay>;
+type DevSdCard = SdCard<DevSpiDevice, Delay>;
+type DevVolumeMgr = VolumeManager<DevSdCard, FixedTime>;
+
+/// The `VolumeManager` must outlive every `SdStorage`/`SdSource` built from it (they
+/// hold `&'static` to it), so it lives in a `StaticCell` — the `APP_CELL`/`SCRATCH`
+/// pattern. `TRACK_NAME`/`TRACK_NAMES` back the one discovered track name below.
+static VOLUME_MGR: StaticCell<DevVolumeMgr> = StaticCell::new();
+static TRACK_NAME: StaticCell<[u8; 12]> = StaticCell::new();
+static TRACK_NAMES: StaticCell<[&'static str; 1]> = StaticCell::new();
+
+/// **The board adapter.** Build the microSD block device from this board's SPI3
+/// wiring and return a `&'static VolumeManager` over it. Returns `None` (after
+/// logging) if the card doesn't answer over SPI, so a miswire can't HardFault the
+/// board. This is the one function production overrides for different pins or a
+/// different SD peripheral. 400 kHz is the SD-spec-safe init clock (slow but correct
+/// for a "does it mount" bring-up; a later increment bumps the bus post-init).
+fn mount_sd(spi: DevSpiBus, cs: Output<'static>) -> Option<&'static DevVolumeMgr> {
+    // `ExclusiveDevice::new` only fails if setting CS high fails; an embassy `Output`
+    // is infallible (`Error = Infallible`), so the `Err` arm is unreachable — handled
+    // with an empty match rather than `unwrap`, so there is no panic path.
+    let spi_dev = match ExclusiveDevice::new(spi, cs, Delay) {
+        Ok(dev) => dev,
+        Err(e) => match e {},
+    };
+    let sdcard = SdCard::new(spi_dev, Delay);
+    match sdcard.num_bytes() {
+        Ok(bytes) => info!("sd: card detected over SPI — ~{=u64} MB", bytes / 1_048_576),
+        Err(e) => {
+            error!(
+                "sd: no card over SPI — check wiring / CS / 3V3 power: {}",
+                defmt::Debug2Format(&e)
+            );
+            return None;
+        }
+    }
+    Some(VOLUME_MGR.init(VolumeManager::new(sdcard, FixedTime)))
+}
+
+/// Bring-up enumeration: list the root directory over RTT (so we can see the card's
+/// real contents) and capture the first readable file's 8.3 name, returned as the
+/// `&'static` name list `SdStorage` resolves `open(0)` against. This is a dev
+/// diagnostic — production resolves tracks through the on-card catalog (see
+/// `storage-fat32`'s `SdStorage` doc), not the first file it happens to find.
+fn list_and_pick_first(vm: &'static DevVolumeMgr) -> Option<&'static [&'static str]> {
+    let Ok(volume) = vm.open_raw_volume(VolumeIdx(0)) else {
+        error!("sd: no FAT32 volume at index 0 (is the card formatted FAT32?)");
+        return None;
+    };
+    let Ok(root) = vm.open_root_dir(volume) else {
+        error!("sd: could not open root directory");
+        let _ = vm.close_volume(volume);
+        return None;
+    };
+
+    info!("sd: root directory —");
+    let mut name_buf = [0u8; 12];
+    let mut name_len = 0usize;
+    let mut entries = 0u32;
+    let _ = vm.iterate_dir(root, |entry| {
+        entries += 1;
+        info!(
+            "sd:   {=u32:03}  {}  {=u32} B",
+            entries,
+            defmt::Display2Format(&entry.name),
+            entry.size
+        );
+        if name_len == 0
+            && !entry.attributes.is_directory()
+            && !entry.attributes.is_volume()
+            && entry.size > 0
+        {
+            name_len = render_8_3(&entry.name, &mut name_buf);
+        }
+        core::ops::ControlFlow::Continue(())
+    });
+    info!("sd: {=u32} entries in root", entries);
+    let _ = vm.close_dir(root);
+    let _ = vm.close_volume(volume);
+
+    if name_len == 0 {
+        return None;
+    }
+    // Promote the chosen name to `&'static` so it can back the `&'static` name list.
+    let stored: &'static [u8; 12] = &*TRACK_NAME.init(name_buf);
+    let name = core::str::from_utf8(&stored[..name_len]).ok()?;
+    Some(TRACK_NAMES.init([name]))
+}
+
+/// Render an `embedded_sdmmc::ShortFileName` as `BASE.EXT` 8.3 text into `out`,
+/// returning the byte length. `base_name()`/`extension()` are already space-trimmed.
+fn render_8_3(name: &ShortFileName, out: &mut [u8; 12]) -> usize {
+    let mut i = 0;
+    for &b in name.base_name() {
+        if i < 8 {
+            out[i] = b;
+            i += 1;
+        }
+    }
+    let ext = name.extension();
+    if !ext.is_empty() && i < out.len() {
+        out[i] = b'.';
+        i += 1;
+        for &b in ext {
+            if i < out.len() {
+                out[i] = b;
+                i += 1;
+            }
+        }
+    }
+    i
+}
 
 // Phase B (see docs/plans/2026-11-17-firmware-selfimproving-loop-roadmap.md):
 // this board now constructs the REAL `App` -- audio + power + controls +
@@ -161,8 +321,80 @@ const _: () = assert!(
 
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
-    let _p = embassy_stm32::init(Default::default());
+    // STM32H7 power supply — MUST match the board's hardware or the core locks out the
+    // debugger. The NUCLEO-H7A3ZI-Q is wired "Internal SMPS only" (direct SMPS, LDO
+    // bypassed) by default [UM2408 §7.4.8, Table 10, Fig 14 — the "-Q" suffix = SMPS].
+    // `PWR_CR3` is write-once per power-on; a config that doesn't match the hardware
+    // collapses VCORE a few µs after boot, leaving VDD at 3.3 V but the core dead
+    // ("Unable to get core ID") — recoverable only via a BOOT0 ROM-bootloader mass-erase.
+    // embassy's default is `SupplyConfig::LDO`, which is WRONG for this board and bricked
+    // first silicon exactly this way. ST's rule: direct-SMPS board ⇒ PWR_DIRECT_SMPS_SUPPLY
+    // ⇒ embassy `SupplyConfig::DirectSMPS`. See ADR 0016 + docs/hardware/BOARD-H7A3-REFERENCE.md.
+    let mut config = embassy_stm32::Config::default();
+    config.rcc.supply_config = embassy_stm32::rcc::SupplyConfig::DirectSMPS;
+    // SPI3 (storage) kernel clock. The default mux points SPI123 at PLL1_Q, which this
+    // firmware doesn't run (it stays on HSI) — so SPI3 init panics "pll1_q not running".
+    // Source SPI123 from the always-on CKPER = HSI (64 MHz) instead: no PLL, no overclock,
+    // and ample for the 400 kHz SD bring-up. (Move to a PLL source if audio later needs
+    // higher SPI throughput.)
+    config.rcc.mux.spi123sel = embassy_stm32::rcc::mux::Saisel::PER;
+    config.rcc.mux.persel = embassy_stm32::rcc::mux::Persel::HSI;
+    let p = embassy_stm32::init(config);
     info!("board-h7a3: boot");
+
+    // --- Storage slice bring-up: probe the PmodMicroSD over SPI3 ---
+    // Pins are declared once in the dev-board profile `dap_hw_spec::devboard::SD_SPI3`
+    // (ADR 0007: the NUCLEO board has no `.ato`, so its hand-wiring lives in one gated
+    // place). The whole bus sits on the black CN8 Zio header (SDMMC row) so every jumper
+    // grips: SPI3's alternate SCK/MISO/MOSI = PC10/PC11/PC12 (SDMMC_D2/D3/CK, broken out
+    // directly on CN8 with no solder bridge), CS a plain GPIO on PC9. The embassy singletons
+    // below MUST match the profile — `the_devboard_pins_the_board_uses_are_declared_in_the_profile`
+    // fails the build if they drift. [See docs/hardware/BOARD-H7A3-REFERENCE.md.]
+    for dpin in devboard::SD_SPI3 {
+        info!(
+            "board-h7a3: sd pin {=str} = {=str} ({=str})",
+            dpin.signal, dpin.pin, dpin.header
+        );
+    }
+    // 400 kHz = SD init-safe clock. `new_blocking` arg order is (peri, sck, mosi, miso, config).
+    let mut spi_cfg = SpiConfig::default();
+    spi_cfg.frequency = Hertz(400_000);
+    let spi = Spi::new_blocking(p.SPI3, p.PC10, p.PC12, p.PC11, spi_cfg);
+    let cs = Output::new(p.PC9, Level::High, Speed::VeryHigh);
+    info!("board-h7a3: SPI3 @ 400 kHz on CN8 (PC10 SCK / PC12 MOSI / PC11 MISO), CS = PC9 — probing microSD");
+
+    // Mount via the board adapter, then exercise the *reused* storage-fat32 path:
+    // `SdStorage::open` -> `SdSource` is the exact code the real `App` runs, so a
+    // clean read here proves the whole production storage stack on this silicon.
+    if let Some(vm) = mount_sd(spi, cs) {
+        match list_and_pick_first(vm) {
+            Some(names) => match SdStorage::new(vm, VolumeIdx(0), names) {
+                Ok(mut storage) => {
+                    info!(
+                        "sd: opening track 0 ('{}') through storage-fat32 SdStorage",
+                        names[0]
+                    );
+                    match storage.open(0) {
+                        Ok(mut source) => {
+                            let mut head = [0u8; 16];
+                            let n: usize = Read::read(&mut source, &mut head).unwrap_or(0);
+                            info!(
+                                "sd: read {=usize} bytes via SdSource: {=[u8]:02x}",
+                                n,
+                                &head[..n]
+                            );
+                            info!("sd: storage path OK end-to-end — SPI -> FAT32 -> SdSource");
+                        }
+                        Err(e) => {
+                            error!("sd: SdStorage::open(0) failed: {}", defmt::Debug2Format(&e))
+                        }
+                    }
+                }
+                Err(e) => error!("sd: SdStorage::new failed: {}", defmt::Debug2Format(&e)),
+            },
+            None => error!("sd: no readable files in root directory"),
+        }
+    }
 
     // `init_with` (not `init`) so the large `App` is constructed in-place inside
     // `APP_CELL`'s storage rather than built on `main`'s stack and moved — the

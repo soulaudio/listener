@@ -50,6 +50,7 @@ Two rules govern the set:
 | [0013](0013-aac-is-not-decodable.md) | AAC/HE-AAC deliberately not decodable | `aac_decoder_is_never_enabled_on_the_dap` |
 | [0014](0014-hardware-slice-rules.md) | Hardware slice rules (`main.ato` sole namer; check builds) | `hardware_slices.rs` |
 | [0015](0015-zero-init-ram-for-ecc.md) | Firmware zero-inits RAM at boot for STM32H7 ECC | `the_firmware_zero_inits_ecc_ram` |
+| [0016](0016-h7-smps-power-supply.md) | Firmware sets `DirectSMPS` to match the H7A3 power hardware | `the_firmware_configures_direct_smps_power` |
 
 Policy guards that fail the build but are **not** architecture boundaries —
 credential hygiene (`credentials_hygiene.rs`), release perf budgets, sourcing
