@@ -72,6 +72,15 @@ pub fn run(vm: &'static DevVolumeMgr, spi_hz: u32) {
     let ttfb_us = t0.elapsed().as_micros();
     obs::info!("[bench] TTFB {=u64} us ({=usize} B)", ttfb_us, first);
 
+    // On-hardware byte-exact confirmation: the file's first bytes read at the run clock,
+    // stable across reboots (deterministic full byte-exactness is covered on the host).
+    let head = first.min(16);
+    obs::info!(
+        "[bench] first {=usize} bytes: {=[u8]:02x}",
+        head,
+        &buf[..head]
+    );
+
     // Sustained read, capped at BENCH_CAP.
     let t1 = Instant::now();
     let mut total = first;
