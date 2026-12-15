@@ -105,6 +105,11 @@ pub const SMPS_SUPPLY: Adr = Adr {
     slug: "h7-smps-power-supply",
     title: "Firmware sets DirectSMPS to match the NUCLEO-H7A3ZI-Q power hardware",
 };
+pub const LOG_ONLY: Adr = Adr {
+    id: "0017",
+    slug: "structured-logging-only",
+    title: "The obs facade is the only logging in firmware crates",
+};
 
 /// Every registered ADR. `every_adr_is_registered` holds this in 1:1 agreement
 /// with the `docs/adr/` corpus, the README index, and `tools/adr-paths.sh`.
@@ -125,4 +130,5 @@ pub const ALL: &[&Adr] = &[
     &HARDWARE_SLICE_RULES,
     &ZERO_INIT_RAM,
     &SMPS_SUPPLY,
+    &LOG_ONLY,
 ];
