@@ -70,3 +70,14 @@ pub const SD_SPI3: &[DevPin] = &[
         header: "CN8-10",
     },
 ];
+
+/// microSD SPI clock, Hz. **Init** must stay in the SD spec's 100–400 kHz window — the
+/// card identification sequence (CMD0/CMD8/ACMD41…) requires it. **Run** is raised after
+/// init for throughput; 8 MHz is conservative for the hand-wired dupont/jumper bus
+/// (breadboard SPI is unreliable much above ~8–10 MHz — ringing/crosstalk on unshielded
+/// leads with no ground plane). Raise only after re-validating on a soldered connection.
+/// The board verifies the run clock at boot with a raw read and falls back to the init
+/// clock if it fails. See `docs/hardware/BOARD-H7A3-REFERENCE.md`.
+pub const SD_SPI_INIT_HZ: u32 = 400_000;
+/// See [`SD_SPI_INIT_HZ`].
+pub const SD_SPI_RUN_HZ: u32 = 8_000_000;

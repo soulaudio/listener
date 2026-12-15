@@ -21,7 +21,10 @@ use embassy_stm32::spi::{Config as SpiConfig, Spi};
 use embassy_stm32::time::Hertz;
 use embassy_time::{Delay, Duration, Timer};
 use embedded_hal_bus::spi::ExclusiveDevice;
-use embedded_sdmmc::{SdCard, ShortFileName, TimeSource, Timestamp, VolumeIdx, VolumeManager};
+use embedded_sdmmc::{
+    Block, BlockDevice, BlockIdx, SdCard, ShortFileName, TimeSource, Timestamp, VolumeIdx,
+    VolumeManager,
+};
 use static_cell::StaticCell;
 
 use dap_core::app::{App, AppConfig};
@@ -82,6 +85,12 @@ static VOLUME_MGR: StaticCell<DevVolumeMgr> = StaticCell::new();
 static TRACK_NAME: StaticCell<[u8; 12]> = StaticCell::new();
 static TRACK_NAMES: StaticCell<[&'static str; 1]> = StaticCell::new();
 
+/// The SPI clock the card is actually running at after `mount_sd` (the run clock if the
+/// post-init re-clock verified, else the init clock), so the bench can disclose the real
+/// number.
+static ACTIVE_SD_HZ: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(dap_hw_spec::devboard::SD_SPI_INIT_HZ);
+
 /// **The board adapter.** Build the microSD block device from this board's SPI3
 /// wiring and return a `&'static VolumeManager` over it. Returns `None` (after
 /// logging) if the card doesn't answer over SPI, so a miswire can't HardFault the
@@ -107,6 +116,34 @@ fn mount_sd(spi: DevSpiBus, cs: Output<'static>) -> Option<&'static DevVolumeMgr
             return None;
         }
     }
+    // Card initialised at the init clock (num_bytes ran the identification sequence).
+    // Raise SPI to the run clock for throughput, then VERIFY with a raw block-0 read
+    // (embedded-sdmmc keeps CRC on): a failure means the jumper wiring can't sustain it,
+    // so fall back to the init clock rather than risk corrupt reads. Done BEFORE the card
+    // moves into the VolumeManager (which then owns the SpiDevice). See ADR 0007 /
+    // dap_hw_spec::devboard for the declared clocks.
+    let mut run_cfg = SpiConfig::default();
+    run_cfg.frequency = Hertz(devboard::SD_SPI_RUN_HZ);
+    let mut active_hz = devboard::SD_SPI_INIT_HZ;
+    if sdcard.spi(|dev| dev.bus_mut().set_config(&run_cfg)).is_ok() {
+        let mut probe = [Block::new()];
+        if sdcard.read(&mut probe, BlockIdx(0)).is_ok() {
+            active_hz = devboard::SD_SPI_RUN_HZ;
+            obs::info!("sd: SPI re-clocked to {=u32} Hz (verified)", active_hz);
+        } else {
+            let mut init_cfg = SpiConfig::default();
+            init_cfg.frequency = Hertz(devboard::SD_SPI_INIT_HZ);
+            let _ = sdcard.spi(|dev| dev.bus_mut().set_config(&init_cfg));
+            obs::warn!(
+                "sd: run clock {=u32} Hz failed verify — fell back to {=u32} Hz",
+                devboard::SD_SPI_RUN_HZ,
+                devboard::SD_SPI_INIT_HZ
+            );
+        }
+    } else {
+        obs::warn!("sd: SPI set_config failed; staying at init clock");
+    }
+    ACTIVE_SD_HZ.store(active_hz, core::sync::atomic::Ordering::Relaxed);
     Some(VOLUME_MGR.init(VolumeManager::new(sdcard, FixedTime)))
 }
 
@@ -382,7 +419,7 @@ async fn main(_spawner: Spawner) {
     }
     // 400 kHz = SD init-safe clock. `new_blocking` arg order is (peri, sck, mosi, miso, config).
     let mut spi_cfg = SpiConfig::default();
-    spi_cfg.frequency = Hertz(400_000);
+    spi_cfg.frequency = Hertz(devboard::SD_SPI_INIT_HZ);
     let spi = Spi::new_blocking(p.SPI3, p.PC10, p.PC12, p.PC11, spi_cfg);
     let cs = Output::new(p.PC9, Level::High, Speed::VeryHigh);
     obs::info!("board-h7a3: SPI3 @ 400 kHz on CN8 (PC10 SCK / PC12 MOSI / PC11 MISO), CS = PC9 — probing microSD");
@@ -403,7 +440,7 @@ async fn main(_spawner: Spawner) {
     // bench opens/reads/closes its own. 400 kHz init clock now; Task 3 swaps in the real
     // active clock once the re-clock lands.
     #[cfg(feature = "bench")]
-    bench::run(vm, 400_000);
+    bench::run(vm, ACTIVE_SD_HZ.load(core::sync::atomic::Ordering::Relaxed));
 
     let Some(names) = list_and_pick_first(vm) else {
         obs::error!("board-h7a3: no readable files on card — parking");
