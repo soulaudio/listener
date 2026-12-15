@@ -32,6 +32,9 @@ use dap_core::stub::{StubControls, StubDisplay, StubPower, StubSink};
 use dap_hw_spec::devboard;
 use storage_fat32::SdStorage;
 
+#[cfg(feature = "bench")]
+mod bench;
+
 /// A fixed timestamp source for the FAT layer. FAT records a write time on every
 /// file it creates/modifies; this firmware only opens files read-only, so the value
 /// is never written to the card — a constant is correct and avoids pulling an RTC
@@ -389,21 +392,28 @@ async fn main(_spawner: Spawner) {
     // is generic over `SdStorage`), so a mount/format/empty-card failure is logged and
     // the board parks — there is nothing to play without a card. `mount_sd` and
     // `list_and_pick_first` already log the specific failure before we park.
-    let storage = {
-        let Some(vm) = mount_sd(spi, cs) else {
-            obs::error!("board-h7a3: no SD card — storage is required; parking");
+    let Some(vm) = mount_sd(spi, cs) else {
+        obs::error!("board-h7a3: no SD card — storage is required; parking");
+        park().await
+    };
+
+    // Dev-only storage benchmark (feature `bench`): TTFB + sustained throughput over RTT,
+    // reading the largest file via the shared `&'static` VolumeManager. Run HERE, before
+    // `SdStorage::new` holds volume 0 open (embedded-sdmmc won't open a volume twice); the
+    // bench opens/reads/closes its own. 400 kHz init clock now; Task 3 swaps in the real
+    // active clock once the re-clock lands.
+    #[cfg(feature = "bench")]
+    bench::run(vm, 400_000);
+
+    let Some(names) = list_and_pick_first(vm) else {
+        obs::error!("board-h7a3: no readable files on card — parking");
+        park().await
+    };
+    let storage = match SdStorage::new(vm, VolumeIdx(0), names) {
+        Ok(s) => s,
+        Err(e) => {
+            obs::error!("sd: SdStorage::new failed: {}", defmt::Debug2Format(&e));
             park().await
-        };
-        let Some(names) = list_and_pick_first(vm) else {
-            obs::error!("board-h7a3: no readable files on card — parking");
-            park().await
-        };
-        match SdStorage::new(vm, VolumeIdx(0), names) {
-            Ok(s) => s,
-            Err(e) => {
-                obs::error!("sd: SdStorage::new failed: {}", defmt::Debug2Format(&e));
-                park().await
-            }
         }
     };
 

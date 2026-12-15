@@ -20,6 +20,10 @@ publish = false
 # ignored by Cargo).
 
 [features]
+# Dev-only storage benchmark: after the boot doctor, time a reference-track read
+# and log throughput/TTFB over RTT. Not part of a shipped boot. Always built
+# together with `hardware` (the bin's required feature).
+bench = []
 hardware = ["dep:embassy-executor", "dep:embassy-time", "dep:embassy-stm32",
             "dep:cortex-m-rt", "dep:cortex-m", "dep:defmt", "dep:defmt-rtt", "dep:panic-probe",
             "dep:soul-audio-core", "dep:static_cell", "dep:dap-core", "dep:dap-hw-spec",
