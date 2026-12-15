@@ -110,6 +110,11 @@ pub const LOG_ONLY: Adr = Adr {
     slug: "structured-logging-only",
     title: "The obs facade is the only logging in firmware crates",
 };
+pub const SLICE_HEALTH: Adr = Adr {
+    id: "0018",
+    slug: "every-slice-has-a-health-check",
+    title: "Every slice adapter implements HealthCheck; the doctor runs integration checks",
+};
 
 /// Every registered ADR. `every_adr_is_registered` holds this in 1:1 agreement
 /// with the `docs/adr/` corpus, the README index, and `tools/adr-paths.sh`.
@@ -131,4 +136,5 @@ pub const ALL: &[&Adr] = &[
     &ZERO_INIT_RAM,
     &SMPS_SUPPLY,
     &LOG_ONLY,
+    &SLICE_HEALTH,
 ];
