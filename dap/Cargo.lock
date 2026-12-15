@@ -545,6 +545,7 @@ dependencies = [
  "criterion",
  "dap-core",
  "embedded-graphics",
+ "embedded-io 0.6.1",
  "embedded-io-adapters",
  "embedded-sdmmc",
  "fatfs",

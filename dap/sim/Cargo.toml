@@ -56,6 +56,12 @@ fscommon = "0.1"
 # The block-device/VolumeManager types the e2e builds a RAM FAT32 card from
 # (same major as storage-fat32's own dep).
 embedded-sdmmc = { version = "0.10", default-features = false }
+# The `fat32_pipeline_e2e` seek case reads/seeks a `storage_fat32::SdSource`
+# directly (bypassing `AudioPlayer`) via `embedded_io`'s `Read`/`Seek` traits.
+# Pinned to the same 0.6 line as `storage-fat32`'s own dependency (it also
+# transitively pulls embedded-io 0.7 via `embedded-sdmmc`) so the trait impls
+# the test imports are the ones `SdSource` actually implements.
+embedded-io = "0.6"
 
 [[bench]]
 name = "decode_rtf"

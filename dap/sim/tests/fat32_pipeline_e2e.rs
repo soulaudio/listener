@@ -8,12 +8,17 @@
 //!
 //! This is the integration the standalone `storage-fat32/tests/fat32.rs` (byte
 //! round-trip) and `audio_headless.rs` (`SimStorage` → decode) each cover only
-//! half of: here the real card adapter feeds the real decode pipeline.
+//! half of: here the real card adapter feeds the real decode pipeline. Beyond
+//! the original WAV case, this also proves FLAC and ALAC (MP4 container)
+//! decode through the same real-storage path, and that `Source::seek` on the
+//! real `SdSource` lands cleanly mid-file.
 
 use std::cell::RefCell;
 
 use dap_core::audio::AudioPlayer;
+use dap_core::ports::Storage;
 use dap_sim::{sac_scratch, SimSink};
+use embedded_io::{Read, Seek, SeekFrom};
 use embedded_sdmmc::{
     Block, BlockCount, BlockDevice, BlockIdx, TimeSource, Timestamp, VolumeIdx, VolumeManager,
 };
@@ -78,15 +83,15 @@ impl TimeSource for DummyTime {
 
 const PART_START_LBA: u32 = 2048;
 
-/// A partitioned (MBR, type 0x0C) FAT32 image carrying one root file, `TONE.WAV`,
-/// whose bytes are the real `soul-audio-core/testdata/tone.wav`.
-fn make_fat32_card_with_tone() -> Vec<u8> {
-    let wav = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../soul-audio-core/testdata/tone.wav"),
-    )
-    .expect("read tone.wav fixture");
+/// Read a fixture file relative to this crate's manifest dir (`dap/sim`).
+fn fixture(rel: &str) -> Vec<u8> {
+    std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel))
+        .unwrap_or_else(|_| panic!("read fixture {rel}"))
+}
 
+/// Build a partitioned (MBR, type 0x0C) FAT32 image carrying one root file,
+/// `name`, whose bytes are `bytes`.
+fn build_single_file_image(name: &str, bytes: &[u8]) -> Vec<u8> {
     let size = 48 * 1024 * 1024usize;
     let total_sectors = (size / 512) as u32;
     let mut buf = vec![0u8; size];
@@ -111,12 +116,19 @@ fn make_fat32_card_with_tone() -> Vec<u8> {
             .expect("mount for write");
         use std::io::Write;
         fs.root_dir()
-            .create_file("TONE.WAV")
+            .create_file(name)
             .unwrap()
-            .write_all(&wav)
+            .write_all(bytes)
             .unwrap();
     }
     buf
+}
+
+/// A FAT32 image carrying one root file, `TONE.WAV`, whose bytes are the real
+/// `soul-audio-core/testdata/tone.wav`.
+fn make_fat32_card_with_tone() -> Vec<u8> {
+    let wav = fixture("../../../soul-audio-core/testdata/tone.wav");
+    build_single_file_image("TONE.WAV", &wav)
 }
 
 type Player = AudioPlayer<SimSink, SdStorage<RamDisk, DummyTime>, Box<[i32]>, PRELOAD>;
@@ -188,5 +200,97 @@ fn run() {
     assert!(
         energy > 0.0,
         "pipeline produced only silence from the FAT32 card — the storage→decode path is broken"
+    );
+}
+
+// --- Broader format coverage: the same real-SD→real-decode path, for FLAC and
+// ALAC (MP4 container) on top of the WAV case above, plus a seek case. ---
+
+/// Open `name` (carrying `bytes`) through the REAL `SdStorage` and pump the
+/// `AudioPlayer` until a decoded block reaches the sink (bounded). Mirrors
+/// `build_player`/`run`'s `AudioPlayer` construction exactly.
+fn decodes_through_real_sd(name: &'static str, bytes: &[u8]) {
+    let bytes = bytes.to_vec();
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(move || run_decodes_through_real_sd(name, bytes))
+        .expect("spawn worker")
+        .join()
+        .expect("worker panicked");
+}
+
+fn run_decodes_through_real_sd(name: &'static str, bytes: Vec<u8>) {
+    let dev = RamDisk {
+        data: RefCell::new(build_single_file_image(name, &bytes)),
+    };
+    let vm: &'static VolumeManager<RamDisk, DummyTime> =
+        Box::leak(Box::new(VolumeManager::new(dev, DummyTime)));
+    let names: &'static [&'static str] = Box::leak(Box::new([name]));
+    let storage = SdStorage::new(vm, VolumeIdx(0), names).expect("mount FAT32 card");
+
+    let mut player: Player = AudioPlayer::new(SimSink::new(), storage, Quality::Fast, sac_scratch);
+    player.set_queue(1, 0);
+    player.play();
+
+    let mut played = false;
+    for _ in 0..64 {
+        match player.pump().expect("pump") {
+            Progress::Played | Progress::TrackChanged => {
+                played = true;
+                break;
+            }
+            Progress::Ended => break,
+            Progress::Idle => {}
+        }
+    }
+    assert!(
+        played,
+        "{name}: no decoded block reached the sink within 64 pumps"
+    );
+
+    let sink = player.sink();
+    let recorded = sink.recorded();
+    assert!(!recorded.is_empty(), "{name}: sink recorded no samples");
+    let energy: f64 = recorded.iter().map(|&s| (s as f64).abs()).sum();
+    assert!(energy > 0.0, "{name}: pipeline produced only silence");
+}
+
+#[test]
+fn flac_decodes_through_real_sd_storage() {
+    decodes_through_real_sd(
+        "MUSIC.FLA",
+        &fixture("../../../soul-audio-core/testdata/complex.flac"),
+    );
+}
+
+#[test]
+fn alac_decodes_through_real_sd_storage() {
+    decodes_through_real_sd(
+        "MUSIC.M4A",
+        &fixture("../../../soul-audio-core/crates/core/testdata/alac.m4a"),
+    );
+}
+
+#[test]
+fn seek_then_read_through_real_sd_storage() {
+    let bytes = fixture("../../../soul-audio-core/testdata/complex.wav");
+    let dev = RamDisk {
+        data: RefCell::new(build_single_file_image("MUSIC.WAV", &bytes)),
+    };
+    let vm: &'static VolumeManager<RamDisk, DummyTime> =
+        Box::leak(Box::new(VolumeManager::new(dev, DummyTime)));
+    static NAMES: &[&str] = &["MUSIC.WAV"];
+    let mut storage = SdStorage::new(vm, VolumeIdx(0), NAMES).expect("mount FAT32 card");
+
+    // Open the file straight off the real FAT32 card (not through AudioPlayer)
+    // and seek the Source ladder partway in, confirming a later read works.
+    let mut src = storage.open(0).expect("open MUSIC.WAV off the FAT32 card");
+    src.seek(SeekFrom::Start(2048))
+        .expect("seek partway into the file");
+    let mut buf = [0u8; 64];
+    let n = src.read(&mut buf).expect("read after seek");
+    assert!(
+        n > 0,
+        "no bytes read after seeking partway into the real SD source"
     );
 }
