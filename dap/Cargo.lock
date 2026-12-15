@@ -231,7 +231,6 @@ dependencies = [
  "embassy-stm32",
  "embassy-time",
  "embedded-hal-bus",
- "embedded-io 0.6.1",
  "embedded-sdmmc",
  "panic-probe",
  "soul-audio-core",
@@ -2184,6 +2183,7 @@ name = "storage-fat32"
 version = "0.1.0"
 dependencies = [
  "dap-core",
+ "defmt",
  "embedded-io 0.6.1",
  "embedded-sdmmc",
  "fatfs",

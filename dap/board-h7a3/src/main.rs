@@ -10,7 +10,6 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-use defmt::{error, info};
 use defmt_rtt as _;
 use panic_probe as _;
 
@@ -22,22 +21,21 @@ use embassy_stm32::spi::{Config as SpiConfig, Spi};
 use embassy_stm32::time::Hertz;
 use embassy_time::{Delay, Duration, Timer};
 use embedded_hal_bus::spi::ExclusiveDevice;
-use embedded_io::Read;
 use embedded_sdmmc::{SdCard, ShortFileName, TimeSource, Timestamp, VolumeIdx, VolumeManager};
 use static_cell::StaticCell;
 
 use dap_core::app::{App, AppConfig};
 use dap_core::display::refresh::RefreshAction;
 use dap_core::firmware;
-use dap_core::ports::Storage as _;
-use dap_core::stub::{StubControls, StubDisplay, StubPower, StubSink, StubStorage};
+use dap_core::obs;
+use dap_core::stub::{StubControls, StubDisplay, StubPower, StubSink};
 use dap_hw_spec::devboard;
 use storage_fat32::SdStorage;
 
 /// A fixed timestamp source for the FAT layer. FAT records a write time on every
 /// file it creates/modifies; this firmware only opens files read-only, so the value
 /// is never written to the card — a constant is correct and avoids pulling an RTC
-/// into the storage path. Shared by the bring-up probe and the real `App` storage.
+/// into the storage path. Used by the real `App` storage.
 struct FixedTime;
 impl TimeSource for FixedTime {
     fn get_timestamp(&self) -> Timestamp {
@@ -65,10 +63,10 @@ impl TimeSource for FixedTime {
 // native 4-bit SDMMC, changes `mount_sd` + these aliases and nothing downstream.
 // ---------------------------------------------------------------------------
 
-/// The concrete block device for THIS board's wiring: an SPI SD card on SPI3
-/// (`SPI_B`: PB3 SCK / PB5 MOSI / PB4 MISO), behind an `ExclusiveDevice` (CS = PA4).
-/// Production redefines these aliases; `SdStorage<DevSdCard, FixedTime>` downstream
-/// stays identical.
+/// The concrete block device for THIS board's wiring: an SPI SD card on SPI3, pins
+/// from `dap_hw_spec::devboard::SD_SPI3` (CN8 SDMMC row — PC10 SCK / PC12 MOSI /
+/// PC11 MISO, CS = PC9), behind an `ExclusiveDevice`. Production redefines these
+/// aliases; `SdStorage<DevSdCard, FixedTime>` downstream stays identical.
 type DevSpiBus = Spi<'static, Blocking, Master>;
 type DevSpiDevice = ExclusiveDevice<DevSpiBus, Output<'static>, Delay>;
 type DevSdCard = SdCard<DevSpiDevice, Delay>;
@@ -97,9 +95,9 @@ fn mount_sd(spi: DevSpiBus, cs: Output<'static>) -> Option<&'static DevVolumeMgr
     };
     let sdcard = SdCard::new(spi_dev, Delay);
     match sdcard.num_bytes() {
-        Ok(bytes) => info!("sd: card detected over SPI — ~{=u64} MB", bytes / 1_048_576),
+        Ok(bytes) => obs::info!("sd: card detected over SPI — ~{=u64} MB", bytes / 1_048_576),
         Err(e) => {
-            error!(
+            obs::error!(
                 "sd: no card over SPI — check wiring / CS / 3V3 power: {}",
                 defmt::Debug2Format(&e)
             );
@@ -116,22 +114,22 @@ fn mount_sd(spi: DevSpiBus, cs: Output<'static>) -> Option<&'static DevVolumeMgr
 /// `storage-fat32`'s `SdStorage` doc), not the first file it happens to find.
 fn list_and_pick_first(vm: &'static DevVolumeMgr) -> Option<&'static [&'static str]> {
     let Ok(volume) = vm.open_raw_volume(VolumeIdx(0)) else {
-        error!("sd: no FAT32 volume at index 0 (is the card formatted FAT32?)");
+        obs::error!("sd: no FAT32 volume at index 0 (is the card formatted FAT32?)");
         return None;
     };
     let Ok(root) = vm.open_root_dir(volume) else {
-        error!("sd: could not open root directory");
+        obs::error!("sd: could not open root directory");
         let _ = vm.close_volume(volume);
         return None;
     };
 
-    info!("sd: root directory —");
+    obs::info!("sd: root directory —");
     let mut name_buf = [0u8; 12];
     let mut name_len = 0usize;
     let mut entries = 0u32;
     let _ = vm.iterate_dir(root, |entry| {
         entries += 1;
-        info!(
+        obs::info!(
             "sd:   {=u32:03}  {}  {=u32} B",
             entries,
             defmt::Display2Format(&entry.name),
@@ -146,7 +144,7 @@ fn list_and_pick_first(vm: &'static DevVolumeMgr) -> Option<&'static [&'static s
         }
         core::ops::ControlFlow::Continue(())
     });
-    info!("sd: {=u32} entries in root", entries);
+    obs::info!("sd: {=u32} entries in root", entries);
     let _ = vm.close_dir(root);
     let _ = vm.close_volume(volume);
 
@@ -188,16 +186,17 @@ fn render_8_3(name: &ShortFileName, out: &mut [u8; 12]) -> usize {
 // display, all five ports wired -- and drives it through
 // `dap_core::firmware::step`, the exact same run-loop function
 // `dap-sim/tests/firmware_step.rs` drives on the host. No real hardware
-// exists yet (SAI/I2S DMA, the SD card, the e-ink SPI panel, the
-// wheel/button GPIOs, the fuel-gauge I2C -- all Phase E), so every port is
-// the `dap_core::stub` placeholder adapter for now; each one is replaced by
-// a real driver, independently, as hardware comes online. This supersedes
+// exists yet for audio/display/controls/power (SAI/I2S DMA, the e-ink SPI panel,
+// the wheel/button GPIOs, the fuel-gauge I2C -- all Phase E), so those four ports
+// are `dap_core::stub` placeholders for now; each is replaced by a real driver,
+// independently, as hardware comes online. STORAGE is already real -- the SD card
+// works, so this board wires the `storage-fat32` `SdStorage` below. This supersedes
 // the old smoke test (a bare `soul_audio_core::open()` call on bogus bytes):
 // `AudioPlayer::pump`'s real call chain -- `Engine::poll_open` ->
-// `soul_audio_core::open_seekable` -> every format decoder behind
-// `AnyDecoder` -- is reachable from `main` below (even though `StubStorage`
-// always fails before a decode ever actually runs), so it forces strictly
-// MORE real code into the linked ELF than the old probe did, not less.
+// `soul_audio_core::open_seekable` -> every format decoder behind `AnyDecoder` --
+// is reachable from `main` below and now runs against the real card (the queued
+// track 0 is the card's first readable file, which may not be audio -- see the
+// SCRATCH note), forcing strictly MORE real code into the linked ELF.
 
 /// Gapless preload depth -- 0 = single resident decoder; gapless comes from
 /// the output ring at a track reopen (the Rockbox model), not a second
@@ -206,29 +205,47 @@ fn render_8_3(name: &ShortFileName, out: &mut [u8; 12]) -> usize {
 const PRELOAD: usize = 0;
 
 /// The externalized decoder scratch `AudioPlayer`/`App` take per track open
-/// (see `soul_audio_core::decoder_scratch_len`) -- a `StaticCell`-backed
-/// static, the sound (no `unsafe`) way to hand out a real `&'static mut
-/// [i32]` with no allocator (same pattern the old smoke test's `SCRATCH`
-/// used, and `dap-sim`'s `tests/static_placement.rs`'s `PLAYER_CELL`).
+/// (see `soul_audio_core::decoder_scratch_len`) -- a `StaticCell`-backed static,
+/// the sound (no `unsafe`) way to hand out a real `&'static mut [i32]` with no
+/// allocator (same pattern `dap-sim`'s `tests/static_placement.rs`'s `PLAYER_CELL`).
 ///
-/// `StubStorage::open` always fails (see its doc comment), and
-/// `AudioPlayer::pump` only ever calls `scratch_fn` *after* `Storage::open`
-/// succeeds -- so in THIS build, `board_scratch` below is never actually
-/// called at runtime. It still has to exist and type-check (`AppConfig`'s
-/// `scratch_fn: fn() -> Pcm` is unconditional), and a real board swapping in
-/// working `Storage` later needs exactly this shape, so it's wired for real
-/// here rather than stubbed with an `unreachable!()`.
+/// `AudioPlayer::pump` calls `scratch_fn` *after* `Storage::open` succeeds and the
+/// container probes as a decodable format. With the real `SdStorage` wired that
+/// path is reachable, but the queued track 0 is the card's first readable file
+/// (e.g. `AUTORUN.INF`), not audio, so `open_seekable` fails the format probe before
+/// any decoder (and thus `board_scratch`) is created -- the board runs steadily
+/// without calling it (verified on hardware).
+///
+/// CAVEAT before real playback: `board_scratch` is `StaticCell::init`, which panics
+/// if called twice. Safe while storage always failed; with real audio it holds only
+/// for a single resident decoder that never re-opens. A track that advances/loops
+/// would re-enter `scratch_fn` and panic -- the scratch must become reusable across
+/// opens before playback lands. Tracked as a follow-up.
 static SCRATCH: StaticCell<[i32; soul_audio_core::decoder_scratch_len()]> = StaticCell::new();
 
 fn board_scratch() -> &'static mut [i32] {
     SCRATCH.init([0; soul_audio_core::decoder_scratch_len()])
 }
 
-/// The real `App`, generic over the board's five ports -- all
-/// `dap_core::stub` placeholders until Phase E's real drivers replace them
-/// one at a time.
+/// Park the executor forever after a fatal bring-up error, keeping the RTT link (and
+/// its logged reason) alive. Diverges (`-> !`) so it satisfies a `let ... else` /
+/// no-value match arm; it sleeps rather than busy-loops so the core stays idle.
+async fn park() -> ! {
+    loop {
+        Timer::after(Duration::from_secs(3600)).await;
+    }
+}
+
+/// This board's real storage port: the reused `storage-fat32` adapter over this
+/// board's SPI SD card (`DevSdCard`). Production swaps the block device and keeps
+/// `SdStorage` identical.
+type DapStorage = SdStorage<DevSdCard, FixedTime>;
+
+/// The real `App`, generic over the board's five ports. Storage is the real
+/// `SdStorage` now (Phase E, storage slice); audio/power/controls/display remain
+/// `dap_core::stub` placeholders until their drivers land.
 type Dap =
-    App<StubSink, StubStorage, &'static mut [i32], StubPower, StubControls, StubDisplay, PRELOAD>;
+    App<StubSink, DapStorage, &'static mut [i32], StubPower, StubControls, StubDisplay, PRELOAD>;
 
 /// `App` is large -- it holds an `AudioPlayer` holding a full `AnyDecoder`
 /// by value -- so it is built once at boot and moved into static storage via
@@ -340,7 +357,7 @@ async fn main(_spawner: Spawner) {
     config.rcc.mux.spi123sel = embassy_stm32::rcc::mux::Saisel::PER;
     config.rcc.mux.persel = embassy_stm32::rcc::mux::Persel::HSI;
     let p = embassy_stm32::init(config);
-    info!("board-h7a3: boot");
+    obs::info!("board-h7a3: boot");
 
     // --- Storage slice bring-up: probe the PmodMicroSD over SPI3 ---
     // Pins are declared once in the dev-board profile `dap_hw_spec::devboard::SD_SPI3`
@@ -351,9 +368,11 @@ async fn main(_spawner: Spawner) {
     // below MUST match the profile — `the_devboard_pins_the_board_uses_are_declared_in_the_profile`
     // fails the build if they drift. [See docs/hardware/BOARD-H7A3-REFERENCE.md.]
     for dpin in devboard::SD_SPI3 {
-        info!(
+        obs::info!(
             "board-h7a3: sd pin {=str} = {=str} ({=str})",
-            dpin.signal, dpin.pin, dpin.header
+            dpin.signal,
+            dpin.pin,
+            dpin.header
         );
     }
     // 400 kHz = SD init-safe clock. `new_blocking` arg order is (peri, sck, mosi, miso, config).
@@ -361,51 +380,40 @@ async fn main(_spawner: Spawner) {
     spi_cfg.frequency = Hertz(400_000);
     let spi = Spi::new_blocking(p.SPI3, p.PC10, p.PC12, p.PC11, spi_cfg);
     let cs = Output::new(p.PC9, Level::High, Speed::VeryHigh);
-    info!("board-h7a3: SPI3 @ 400 kHz on CN8 (PC10 SCK / PC12 MOSI / PC11 MISO), CS = PC9 — probing microSD");
+    obs::info!("board-h7a3: SPI3 @ 400 kHz on CN8 (PC10 SCK / PC12 MOSI / PC11 MISO), CS = PC9 — probing microSD");
 
-    // Mount via the board adapter, then exercise the *reused* storage-fat32 path:
-    // `SdStorage::open` -> `SdSource` is the exact code the real `App` runs, so a
-    // clean read here proves the whole production storage stack on this silicon.
-    if let Some(vm) = mount_sd(spi, cs) {
-        match list_and_pick_first(vm) {
-            Some(names) => match SdStorage::new(vm, VolumeIdx(0), names) {
-                Ok(mut storage) => {
-                    info!(
-                        "sd: opening track 0 ('{}') through storage-fat32 SdStorage",
-                        names[0]
-                    );
-                    match storage.open(0) {
-                        Ok(mut source) => {
-                            let mut head = [0u8; 16];
-                            let n: usize = Read::read(&mut source, &mut head).unwrap_or(0);
-                            info!(
-                                "sd: read {=usize} bytes via SdSource: {=[u8]:02x}",
-                                n,
-                                &head[..n]
-                            );
-                            info!("sd: storage path OK end-to-end — SPI -> FAT32 -> SdSource");
-                        }
-                        Err(e) => {
-                            error!("sd: SdStorage::open(0) failed: {}", defmt::Debug2Format(&e))
-                        }
-                    }
-                }
-                Err(e) => error!("sd: SdStorage::new failed: {}", defmt::Debug2Format(&e)),
-            },
-            None => error!("sd: no readable files in root directory"),
+    // Build the real storage port: mount the card, resolve the first track's name, and
+    // construct the reused `storage-fat32` SdStorage. Storage is now REQUIRED (the App
+    // is generic over `SdStorage`), so a mount/format/empty-card failure is logged and
+    // the board parks — there is nothing to play without a card. `mount_sd` and
+    // `list_and_pick_first` already log the specific failure before we park.
+    let storage = {
+        let Some(vm) = mount_sd(spi, cs) else {
+            obs::error!("board-h7a3: no SD card — storage is required; parking");
+            park().await
+        };
+        let Some(names) = list_and_pick_first(vm) else {
+            obs::error!("board-h7a3: no readable files on card — parking");
+            park().await
+        };
+        match SdStorage::new(vm, VolumeIdx(0), names) {
+            Ok(s) => s,
+            Err(e) => {
+                obs::error!("sd: SdStorage::new failed: {}", defmt::Debug2Format(&e));
+                park().await
+            }
         }
-    }
+    };
 
     // `init_with` (not `init`) so the large `App` is constructed in-place inside
     // `APP_CELL`'s storage rather than built on `main`'s stack and moved — the
     // documented `StaticCell` guidance for big `T` ("If T is big, [init] is likely
-    // to cause stack overflows. Consider init_with instead"). This makes the
-    // construction robust instead of depending on the optimizer's RVO/NRVO to
-    // elide the move (Rust has no stable placement-new). See the `APP_CELL` note.
-    let app: &'static mut Dap = APP_CELL.init_with(|| {
+    // to cause stack overflows. Consider init_with instead"). The real `SdStorage`
+    // (small, holds a `&'static VolumeManager`) is moved into the closure.
+    let app: &'static mut Dap = APP_CELL.init_with(move || {
         App::new(
             StubSink,
-            StubStorage,
+            storage,
             StubPower,
             StubControls,
             StubDisplay,
@@ -413,16 +421,24 @@ async fn main(_spawner: Spawner) {
             board_scratch,
         )
     });
-    info!("board-h7a3: App constructed (audio + power + controls + display wired)");
+    obs::info!("board-h7a3: App constructed (real SD storage + stub audio/power/controls/display)");
 
-    // One track "queued" against storage that always reports NoMedia -- see
-    // `StubStorage`'s doc comment. This still exercises the engine's real
-    // poll_open/open/provide call chain every tick (storage.open fails,
-    // AudioPlayer::pump returns an error, App::tick swallows it into
-    // `TickOutcome::pump`), it just never actually decodes anything, same
-    // as any board boot before its SD card Storage adapter exists.
+    // Boot doctor: run every unit health check + the storage->decode integration check
+    // and log the one-glance summary. This replaces the old ad-hoc storage probe —
+    // `run_doctor` exercises the same SPI -> FAT32 -> SdSource path, now structured.
+    let health = app.run_doctor();
+    obs::info!(
+        "board-h7a3: boot doctor worst={=u8} (0=ok,1=degraded,2=failed)",
+        health.worst().rank()
+    );
+
+    // Queue track 0 against the real SD storage. `open(0)` now succeeds (the card has
+    // files), so the engine's poll_open/open/provide chain runs for real each tick; if
+    // track 0 is not a decodable audio file the decode errors and `App::tick` swallows
+    // it into `TickOutcome::pump` — the transport still ticks. The boot doctor above
+    // already confirmed the storage->decode handoff.
     app.set_queue(1, 0);
-    info!("board-h7a3: queue armed");
+    obs::info!("board-h7a3: queue armed");
 
     let mut last_render_ms: Option<u64> = None;
     let mut now_ms: u64 = 0;
@@ -435,16 +451,16 @@ async fn main(_spawner: Spawner) {
         let outcome = firmware::step(app, now_ms, &mut last_render_ms);
 
         if outcome.tick.play_pause_toggled {
-            info!("board-h7a3: play/pause toggled");
+            obs::info!("board-h7a3: play/pause toggled");
         }
         if outcome.tick.track_advanced {
-            info!("board-h7a3: track advanced");
+            obs::info!("board-h7a3: track advanced");
         }
         if outcome.tick.low_battery {
-            info!("board-h7a3: low battery");
+            obs::info!("board-h7a3: low battery");
         }
         if outcome.tick.critical_shutdown {
-            info!("board-h7a3: critical shutdown");
+            obs::info!("board-h7a3: critical shutdown");
         }
         // The refresh policy (dap_core::display::refresh) decides whether a
         // redrawn frame is worth committing to the panel at all, so log which of
@@ -452,15 +468,19 @@ async fn main(_spawner: Spawner) {
         // hardware the distinction is a 3 s full flash vs a 300 ms partial vs
         // nothing.
         match outcome.render {
-            Some(Ok(RefreshAction::Full)) => info!("board-h7a3: display full refresh"),
-            Some(Ok(RefreshAction::Partial(_))) => info!("board-h7a3: display partial refresh"),
-            Some(Ok(RefreshAction::None)) => info!("board-h7a3: frame redrawn, panel unchanged"),
-            Some(Err(_)) => info!("board-h7a3: display refresh failed"),
+            Some(Ok(RefreshAction::Full)) => obs::info!("board-h7a3: display full refresh"),
+            Some(Ok(RefreshAction::Partial(_))) => {
+                obs::info!("board-h7a3: display partial refresh")
+            }
+            Some(Ok(RefreshAction::None)) => {
+                obs::info!("board-h7a3: frame redrawn, panel unchanged")
+            }
+            Some(Err(_)) => obs::info!("board-h7a3: display refresh failed"),
             None => {}
         }
 
         if now_ms.is_multiple_of(5_000) {
-            info!(
+            obs::info!(
                 "board-h7a3: heartbeat t={=u64}ms volume={=f32} soc_permille={=u16}",
                 now_ms,
                 app.volume(),
