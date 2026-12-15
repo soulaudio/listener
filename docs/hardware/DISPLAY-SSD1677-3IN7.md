@@ -1,0 +1,112 @@
+# Dev-board display: Waveshare 3.7″ e‑Paper HAT (SSD1677, 480×280)
+
+Authoritative facts + the long‑term‑sensible wiring for driving the Waveshare 3.7″
+e‑Paper HAT from the NUCLEO‑H7A3ZI‑Q dev board. Every spec is cited (§ Sources).
+This is the **dev** display; the **production** panel is the GDEM0397T81P (800×480,
+same SSD1677/SSD2677 family) — see `hardware/elec/src/display.ato`.
+
+## 1. Panel + controller
+- **Model:** Waveshare "3.7inch e‑Paper HAT" (PCB breakout version — the onboard
+  regulator/level‑shifter version, not the bare FPC panel).
+- **Resolution:** 480×280 px (landscape marketing number). **Controller native
+  geometry is 280 wide × 480 tall (portrait)** — Waveshare's driver + the Rust
+  `epd-waveshare::epd3in7` use `WIDTH=280 / HEIGHT=480`. **Firmware frame‑buffer math
+  must use 280×480 internally**; landscape is a rotation.
+- **Controller:** SSD1677 (Solomon Systech) — embeds booster, regulators, oscillator,
+  temperature sensor, and the waveform LUT OTP. Max panel it drives: 960×680.
+- **Grayscale:** 4 gray levels (2‑bit) NATIVE on the base HAT (not a separate SKU).
+  Matches the firmware's `Gray4` `Display` port — but the current `eink-ssd1677`
+  driver writes 1‑bit B/W (`BinaryColor`); a 4‑gray path is a follow‑up.
+- **⚠ Don't confuse** with the "3.7inch e‑Paper HAT+ (G)" — that's a *different*
+  416×240 4‑colour panel, same marketing name.
+- Active area 47.32 × 81.12 mm; pitch 0.169 mm.
+
+## 2. Interface — 8 signals, write‑only 4‑wire SPI
+`VCC, GND, DIN(MOSI), CLK(SCK), CS, DC, RST, BUSY`. **No MISO** (write‑only; the
+SSD1677 has an SPI read mode but the HAT/drivers never use it).
+- `CS#` active‑low, `RST` active‑low, `DC` low=command / high=data (hold the level
+  for the whole byte), `BUSY` output **active‑HIGH** (busy=high, idle=low).
+- BS1 strap selects 4‑wire (separate DC) vs 3‑wire 9‑bit SPI; the HAT ships **4‑wire**
+  (a solder jumper near the connector is labelled 3‑line/4‑line — leave it 4‑line).
+- Waveshare's own STM32 demo wiring (STM32F103): DIN→PA7, CLK→PA5, CS→PA4, DC→PA2,
+  RST→PA1, BUSY→PA3 — i.e. **SPI1 + 4 GPIO**.
+
+## 3. Electrical
+- **Supply: 3.3 V** (HAT V2.1+ has a TXS0108E level shifter + RT9193‑33 LDO and also
+  tolerates 5 V; at 3.3 V the shifter is pass‑through — **no series resistors, no
+  level shifting needed** from the 3.3 V MCU).
+- **No external high voltage:** the SSD1677 generates VGH/VGL/VSH/VSL/VCOM (±~20 V)
+  on‑chip via its charge pump. Supply only VCC + GND.
+- Current: idle ≈0 (sleep 1–40 µA), refresh ≈50 mW (operating VCI ~2 mA).
+- Logic levels: VDDIO 2.2–3.7 V → 3.3 V CMOS is in spec.
+
+## 4. SPI timing
+- **Max SCK 20 MHz (write mode)** (2.5 MHz read, irrelevant). **Mode 0 (CPOL=0,
+  CPHA=0), MSB‑first.** Practical over jumper leads: **~2–4 MHz** (a proven build ran
+  ~2.65 Mbit/s; clock isn't the bottleneck — refresh is seconds‑scale).
+
+## 5. Drive / refresh model — and the power‑safety rule
+- Full refresh ≈3 s, partial ≈0.3 s. Reset pulse: high 30 ms → low 3 ms → high 30 ms.
+- **BUSY is active‑HIGH**: poll until it goes low after every command that drives the
+  panel, then a short settle delay.
+- **⚠ POWER SAFETY (long‑term, load‑bearing):** *never leave the panel powered without
+  refreshing.* An idle panel left energised sits in a high‑voltage state that
+  **permanently damages** it. The firmware MUST put the SSD1677 into **deep sleep
+  (`0x10`)** when idle. Also: a **full refresh at least every 24 h** and a periodic full
+  refresh between partials (unbounded partial refreshes degrade the image
+  irreversibly). Recommended min refresh interval ~180 s.
+- Temperature: the internal sensor selects the waveform LUT; the panel won't update if
+  the sensed temperature has no matching LUT range (operating 0–55 °C).
+
+## 6. Wiring to the NUCLEO‑H7A3ZI‑Q — the long‑term‑sensible plan
+**Bus choice: SPI1** (not sharing storage's SPI3). Rationale: the production schematic
+(`main.ato`: "SPI1: MOSI + SCLK") already puts the display on **SPI1**, so using SPI1
+on the dev board keeps the firmware's SPI→slice mapping identical dev↔production. A
+separate bus also avoids the CS/baud‑rate juggling that bus‑sharing with the SD card
+would require (both are mode 0, so sharing is *possible* — not chosen).
+
+| Signal | MCU pin (candidate) | NUCLEO location | Kind | Caveat |
+|--------|---------------------|-----------------|------|--------|
+| SCK  | PA5 (SPI1_SCK, AF5) | D13 / CN7 | SPI AF | ⚠ PA5 shared with LED LD1 — needs SB65 ON / SB54 OFF for D13 (verify, like SD's SB49) |
+| MOSI/DIN | PA7 (SPI1_MOSI, AF5) | D11 / CN7 pin 14 | SPI AF | directly connected on the H7A3ZI‑Q |
+| CS   | a free GPIO | black Zio | GPIO out | SpiDevice‑managed; active low |
+| DC   | a free GPIO | black Zio | GPIO out | low=cmd / high=data |
+| RST  | a free GPIO | black Zio | GPIO out | active low |
+| BUSY | a free GPIO | black Zio | GPIO in | active HIGH |
+| VCC  | 3V3 | CN7/CN8 | power | 3.3 V |
+| GND  | GND | CN7/CN8 | power | — |
+
+- **SPI clock:** start at ~4 MHz, mode 0, MSB‑first (well under the 20 MHz ceiling; raise
+  only on a soldered connection).
+- **Exact CS/DC/RST/BUSY holes** are TBD — same pin‑mapping pass the SD got: pick free
+  GPIO reachable on the black female Zio headers (that grip jumpers), avoid debug
+  (PB3/PB4/PA13‑15) and Ethernet‑shared pins, and SB‑verify PA5/D13.
+- **Declare all of it in `dap_hw_spec::devboard`** (a `DISPLAY_SPI1` profile) exactly
+  like `SD_SPI3` — ADR 0007, drift‑gated.
+
+## 7. Firmware integration notes
+- The `dap/eink-ssd1677` driver (`Ssd1677<SPI, DC, RST, BUSY, DELAY>`, `new(spi, dc,
+  rst, busy, delay)`) takes an **async** `embedded_hal_async::spi::SpiDevice` + DC/RST
+  (`OutputPin`) + BUSY (`InputPin`) + `DelayNs`. So the dev display path is **async**
+  (SPI1 in DMA/async mode + an async `SpiDevice`), unlike storage's blocking SPI3.
+- **Resolution:** the `Display` port / `StubDisplay` hardcode 800×480 (production). The
+  dev panel is **280×480** (native) — the adapter/port geometry must come from the
+  profile, not a hardcoded 800×480.
+- **4‑gray:** panel is 4‑gray; the driver currently does B/W. B/W works for a first
+  bring‑up; 4‑gray is a follow‑up.
+- **`epd-waveshare` is BANNED (ADR 0009)** — use the in‑repo `eink-ssd1677` driver. The
+  `epd3in7` crate is a *reference* for the init/command sequence only.
+- **Deep‑sleep when idle** must be wired into the display slice (§5 power safety).
+
+## Sources
+- Waveshare 3.7″ e‑Paper HAT product page + wiki manual + spec PDF + schematic PDF
+  (`waveshare.com/3.7inch-e-paper-hat.htm`, `/wiki/3.7inch_e-Paper_HAT_Manual`,
+  `files.waveshare.com/upload/7/71/3.7inch_e-Paper_Specification.pdf`,
+  `/8/8e/3.7inch_e-Paper_Schematic.pdf`).
+- SSD1677 datasheet (`files.waveshare.com/upload/2/2a/SSD1677_1.0.pdf`): §6.1 SPI/BS1,
+  §7 BUSY, §9.1 operation flow, §11 power, §12.1 timing (20 MHz).
+- Waveshare reference driver `waveshareteam/e-Paper .../EPD_3in7.c/.h` (WIDTH 280 /
+  HEIGHT 480, `ReadBusy_HIGH`, reset timing, init sequence).
+- Rust `epd-waveshare::epd3in7` (reference only; crate banned by ADR 0009).
+- NUCLEO‑H7A3ZI‑Q UM2408: D11=PA7 (CN7 p14), D13=PA5 (SB65/SB54), SPI_A=SPI1.
+- Production display: `hardware/elec/src/display.ato` (GDEM0397T81P, SPI1).
