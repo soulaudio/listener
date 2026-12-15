@@ -18,6 +18,7 @@ use embedded_graphics::Pixel;
 use soul_audio_core::{SampleFormat, Sink, SinkError, SliceSource, StreamInfo};
 
 use crate::display::{DisplayError, EinkRefresh, Gray4, Rectangle};
+use crate::obs::{Health, HealthCheck};
 use crate::ports::{BatteryReading, Controls, InputEvent, Power, Storage};
 use crate::power::PowerProfile;
 
@@ -166,5 +167,71 @@ impl EinkRefresh for StubDisplay {
 
     fn partial_refresh(&mut self, _area: Rectangle) -> Result<(), DisplayError> {
         Ok(())
+    }
+}
+
+impl HealthCheck for StubSink {
+    const COMPONENT: &'static str = "audio";
+    fn check(&mut self) -> Health {
+        Health::Ok
+    }
+    fn last(&self) -> Health {
+        Health::Ok
+    }
+}
+impl HealthCheck for StubStorage {
+    const COMPONENT: &'static str = "storage";
+    fn check(&mut self) -> Health {
+        Health::Ok
+    }
+    fn last(&self) -> Health {
+        Health::Ok
+    }
+}
+impl HealthCheck for StubControls {
+    const COMPONENT: &'static str = "controls";
+    fn check(&mut self) -> Health {
+        Health::Ok
+    }
+    fn last(&self) -> Health {
+        Health::Ok
+    }
+}
+impl HealthCheck for StubPower {
+    const COMPONENT: &'static str = "power";
+    fn check(&mut self) -> Health {
+        Health::Ok
+    }
+    fn last(&self) -> Health {
+        Health::Ok
+    }
+}
+impl HealthCheck for StubDisplay {
+    const COMPONENT: &'static str = "display";
+    fn check(&mut self) -> Health {
+        Health::Ok
+    }
+    fn last(&self) -> Health {
+        Health::Ok
+    }
+}
+
+#[cfg(test)]
+mod health_tests {
+    use super::*;
+    use crate::obs::{Health, HealthCheck};
+
+    #[test]
+    fn every_stub_reports_ok_with_a_component() {
+        assert_eq!(StubSink.check(), Health::Ok);
+        assert_eq!(StubSink::COMPONENT, "audio");
+        assert_eq!(StubStorage.check(), Health::Ok);
+        assert_eq!(StubStorage::COMPONENT, "storage");
+        assert_eq!(StubControls.check(), Health::Ok);
+        assert_eq!(StubControls::COMPONENT, "controls");
+        assert_eq!(StubPower.check(), Health::Ok);
+        assert_eq!(StubPower::COMPONENT, "power");
+        assert_eq!(StubDisplay.check(), Health::Ok);
+        assert_eq!(StubDisplay::COMPONENT, "display");
     }
 }
