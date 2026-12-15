@@ -67,7 +67,7 @@ would require (both are mode 0, so sharing is *possible* — not chosen).
 
 | Signal | MCU pin (candidate) | NUCLEO location | Kind | Caveat |
 |--------|---------------------|-----------------|------|--------|
-| SCK  | PA5 (SPI1_SCK, AF5) | D13 / CN7 | SPI AF | ⚠ PA5 shared with LED LD1 — needs SB65 ON / SB54 OFF for D13 (verify, like SD's SB49) |
+| SCK  | PA5 (SPI1_SCK, AF5) | D13 / CN7 | SPI AF | ✅ clean in factory default — LD1 green is on PB0 (SB65 OFF/SB54 ON); **leave SBs default**, no change needed (do NOT set SB65 ON — that moves the LED *onto* PA5). See `DEV-BOARD-WIRING-PLAN.md` §3. |
 | MOSI/DIN | PA7 (SPI1_MOSI, AF5) | D11 / CN7 pin 14 | SPI AF | directly connected on the H7A3ZI‑Q |
 | CS   | a free GPIO | black Zio | GPIO out | SpiDevice‑managed; active low |
 | DC   | a free GPIO | black Zio | GPIO out | low=cmd / high=data |
@@ -78,9 +78,11 @@ would require (both are mode 0, so sharing is *possible* — not chosen).
 
 - **SPI clock:** start at ~4 MHz, mode 0, MSB‑first (well under the 20 MHz ceiling; raise
   only on a soldered connection).
-- **Exact CS/DC/RST/BUSY holes** are TBD — same pin‑mapping pass the SD got: pick free
-  GPIO reachable on the black female Zio headers (that grip jumpers), avoid debug
-  (PB3/PB4/PA13‑15) and Ethernet‑shared pins, and SB‑verify PA5/D13.
+- **CS/DC/RST/BUSY holes are now assigned** (see `DEV-BOARD-WIRING-PLAN.md` §3):
+  CS=PD14 (D10), DC=PD15 (D9), RST=PA6 (D12, ex-MISO), BUSY=PB9 (D14) — all on CN7
+  alongside SCK=PA5/D13 + MOSI=PA7/D11, one contiguous bundle. The H7A3 has **no
+  Ethernet** (no PHY, open RMII bridges) so PA7/D11 is directly connected with no
+  conflict; debug pins (PB3/PB4/PA13‑15) are untouched.
 - **Declare all of it in `dap_hw_spec::devboard`** (a `DISPLAY_SPI1` profile) exactly
   like `SD_SPI3` — ADR 0007, drift‑gated.
 
