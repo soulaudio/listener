@@ -749,6 +749,16 @@ where
             }
             let x = point.x as usize;
             let y = point.y as usize;
+            // Horizontal mirror for panels whose source scan runs opposite the driver's
+            // left-to-right RAM-X assumption (Waveshare 3.7"). x < P::WIDTH (bounds-
+            // guarded above), so WIDTH-1-x stays in [0, WIDTH-1]. Hardware-confirmed via
+            // the e-ink emulator: the panel shows mirror_x of the logical image.
+            #[allow(clippy::arithmetic_side_effects)]
+            let x = if P::X_SCAN_REVERSED {
+                P::WIDTH as usize - 1 - x
+            } else {
+                x
+            };
             // Bounds guard above: x < P::WIDTH (800), y < P::HEIGHT (480).
             //   y * P::WIDTH: max = 479 * 800 = 383200 < usize::MAX.
             //   + x: max total = 479 * 800 + 799 = 384399 < usize::MAX.

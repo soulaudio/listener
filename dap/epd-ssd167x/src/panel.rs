@@ -53,6 +53,13 @@ pub trait Panel {
     const COLOR_MODE: ColorMode;
     /// `true` when gates scan bottom-to-top, so `y_ram = HEIGHT-1-y` (GDEM0397T81P).
     const GATE_SCAN_REVERSED: bool;
+    /// `true` when the panel's source outputs run right-to-left vs the driver's
+    /// left-to-right RAM-X assumption, so the `DrawTarget` packs logical column `x`
+    /// at framebuffer column `WIDTH-1-x` (horizontal mirror). Waveshare 3.7" needs
+    /// this (hardware-confirmed 2026-12-16 via the e-ink emulator: the panel shows
+    /// mirror_x of the logical image); GDEM0397T81P does not. The bulk
+    /// `update_buffer` path assumes native-order data and does not apply it.
+    const X_SCAN_REVERSED: bool;
     /// RAM-window X origin **in pixels** (0 unless the visible area is offset in
     /// controller RAM).
     const X_OFFSET: u8;
@@ -81,6 +88,7 @@ impl Panel for Gdem0397t81p {
     const HEIGHT: u32 = 480;
     const COLOR_MODE: ColorMode = ColorMode::Mono;
     const GATE_SCAN_REVERSED: bool = true;
+    const X_SCAN_REVERSED: bool = false;
     const X_OFFSET: u8 = 0;
     const DATA_ENTRY_MODE: u8 = 0x01;
     const LUTS: Option<PanelLuts> = None;
@@ -153,6 +161,7 @@ impl Panel for Waveshare37 {
     const HEIGHT: u32 = 480;
     const COLOR_MODE: ColorMode = ColorMode::Mono;
     const GATE_SCAN_REVERSED: bool = true;
+    const X_SCAN_REVERSED: bool = true;
     const X_OFFSET: u8 = 0;
     const DATA_ENTRY_MODE: u8 = 0x01;
     const LUTS: Option<PanelLuts> = Some(WS37_1GRAY);
@@ -199,6 +208,16 @@ mod tests {
             core::mem::size_of::<<Gdem0397t81p as Panel>::Buffer>(),
             48_000
         );
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn x_scan_reversed_only_for_waveshare37() {
+        // Waveshare 3.7" source outputs run opposite the driver's left-to-right RAM-X
+        // assumption — hardware-confirmed via the e-ink emulator (panel = mirror_x of
+        // the logical image). GDEM0397T81P does not.
+        assert!(Waveshare37::X_SCAN_REVERSED);
+        assert!(!Gdem0397t81p::X_SCAN_REVERSED);
     }
 
     #[test]

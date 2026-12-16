@@ -65,7 +65,24 @@ pub async fn run(
 
     let dc = Output::new(dc, Level::Low, Speed::VeryHigh);
     let rst = Output::new(rst, Level::High, Speed::VeryHigh);
-    let busy = Input::new(busy, Pull::None);
+    // Pull-up so a disconnected BUSY reads HIGH: a healthy, powered SSD1677 actively
+    // drives BUSY LOW when idle (and HIGH during refresh, so the pull-up is harmless to
+    // normal operation). This lets the doctor below separate a dead BUSY/power line from
+    // a dead data line.
+    let busy = Input::new(busy, Pull::Up);
+
+    // Doctor (connectivity): LOW = panel is actively pulling BUSY down → connected +
+    // powered; HIGH = BUSY (PB9/purple) disconnected OR panel unpowered (VCC/GND).
+    if busy.is_high() {
+        obs::error!(
+            "display: DOCTOR — BUSY reads HIGH with pull-up at boot: BUSY (PB9/purple, CN7-4) is \
+             DISCONNECTED, or the panel is UNPOWERED (check VCC grey / GND brown on the rail)."
+        );
+    } else {
+        obs::info!(
+            "display: DOCTOR — BUSY reads LOW with pull-up: panel connected + powered + idle (BUSY path OK)."
+        );
+    }
 
     let mut epd = Ssd167x::<Waveshare37, _, _, _, _, _>::new(dev, dc, rst, busy, Delay);
     obs::info!(
@@ -73,21 +90,49 @@ pub async fn run(
         devboard::DISPLAY_SPI_HZ
     );
 
+    let t_init = embassy_time::Instant::now();
     if let Err(e) = epd.init().await {
         obs::error!("display: init failed: {}", e);
         let _ = epd.sleep().await; // nothing is energised, but keep the panel parked
         return;
     }
-    obs::info!("display: init ok");
+    obs::info!(
+        "display: init ok in {=u64} ms (BUSY was exercised — panel is talking)",
+        t_init.elapsed().as_millis()
+    );
 
     if let Err(e) = eink_content::draw_bringup_pattern(&mut epd) {
         obs::error!("display: draw failed: {}", e);
     }
 
+    let t_refresh = embassy_time::Instant::now();
     let refreshed = epd.refresh_full().await;
-    match &refreshed {
-        Ok(()) => obs::info!("display: full refresh ok (~3s) — pattern should be visible"),
-        Err(e) => obs::error!("display: full refresh failed: {}", e),
+    let refresh_ms = t_refresh.elapsed().as_millis();
+    if let Err(e) = &refreshed {
+        obs::error!("display: full refresh failed: {}", e);
+    }
+
+    // --- DISPLAY DOCTOR ---------------------------------------------------------
+    // A real SSD1677 full refresh holds BUSY ~2000-4000 ms. A sub-second "refresh"
+    // means BUSY never asserted → the panel isn't being driven (a disconnected wire,
+    // no power, or no reset). Name the usual suspects in likelihood order so a broken
+    // connection is found in ONE boot instead of a bisect.
+    let healthy = refreshed.is_ok() && (1500..=8000).contains(&refresh_ms);
+    if healthy {
+        obs::info!(
+            "display: DOCTOR OK — full refresh held BUSY {=u64} ms; panel powered, reset, updating.",
+            refresh_ms
+        );
+    } else {
+        obs::error!(
+            "display: DOCTOR FAULT — refresh returned in {=u64} ms (healthy 2000-4000). BUSY never \
+             asserted, so the panel is NOT updating. A wire is disconnected — check in this order: \
+             BUSY PB9/purple (CN7-4), RST PA6/white (D12), VCC grey + GND brown (rail), then \
+             DIN PA7/blue, CLK PA5/yellow, CS PD14/orange, DC PD15/green.",
+            refresh_ms
+        );
+        // Give a slow/marginal panel a chance to paint before we sleep it.
+        embassy_time::Timer::after(embassy_time::Duration::from_secs(4)).await;
     }
 
     // SAFETY-CRITICAL: always deep-sleep, regardless of the refresh outcome.
