@@ -15,7 +15,7 @@ same SSD1677/SSD2677 family) — see `hardware/elec/src/display.ato`.
 - **Controller:** SSD1677 (Solomon Systech) — embeds booster, regulators, oscillator,
   temperature sensor, and the waveform LUT OTP. Max panel it drives: 960×680.
 - **Grayscale:** 4 gray levels (2‑bit) NATIVE on the base HAT (not a separate SKU).
-  Matches the firmware's `Gray4` `Display` port — but the current `eink-ssd1677`
+  Matches the firmware's `Gray4` `Display` port — but the current `epd-ssd167x`
   driver writes 1‑bit B/W (`BinaryColor`); a 4‑gray path is a follow‑up.
 - **⚠ Don't confuse** with the "3.7inch e‑Paper HAT+ (G)" — that's a *different*
   416×240 4‑colour panel, same marketing name.
@@ -87,7 +87,7 @@ would require (both are mode 0, so sharing is *possible* — not chosen).
   like `SD_SPI3` — ADR 0007, drift‑gated.
 
 ## 7. Firmware integration notes
-- The `dap/eink-ssd1677` driver (`Ssd1677<SPI, DC, RST, BUSY, DELAY>`, `new(spi, dc,
+- The `dap/epd-ssd167x` driver (`Ssd1677<SPI, DC, RST, BUSY, DELAY>`, `new(spi, dc,
   rst, busy, delay)`) takes an **async** `embedded_hal_async::spi::SpiDevice` + DC/RST
   (`OutputPin`) + BUSY (`InputPin`) + `DelayNs`. So the dev display path is **async**
   (SPI1 in DMA/async mode + an async `SpiDevice`), unlike storage's blocking SPI3.
@@ -96,7 +96,7 @@ would require (both are mode 0, so sharing is *possible* — not chosen).
   profile, not a hardcoded 800×480.
 - **4‑gray:** panel is 4‑gray; the driver currently does B/W. B/W works for a first
   bring‑up; 4‑gray is a follow‑up.
-- **`epd-waveshare` is BANNED (ADR 0009)** — use the in‑repo `eink-ssd1677` driver. The
+- **`epd-waveshare` is BANNED (ADR 0009)** — use the in‑repo `epd-ssd167x` driver. The
   `epd3in7` crate is a *reference* for the init/command sequence only.
 - **Deep‑sleep when idle** must be wired into the display slice (§5 power safety).
 
@@ -122,7 +122,7 @@ loads four 105-byte LUTs over command **`0x32`** (GC/DU/A2 families):
 - **Full refresh every ~5 partials** to clear ghosting (Waveshare: otherwise
   "cannot be repaired"), on top of the §5 deep-sleep + ≥24 h full-refresh rules.
 
-**Driver verdict: EXTEND the in-repo `eink-ssd1677`** (not use-as-is, not fresh).
+**Driver verdict: EXTEND the in-repo `epd-ssd167x`** (not use-as-is, not fresh).
 As-is it's **hardcoded to the production panel (800×480 mono)**, is mono/
 full-screen/OTP-only, and its "partial" repaints the whole frame — so it neither
 fits the dev panel nor satisfies the `dap_core::display` port, which is already

@@ -1,4 +1,4 @@
-//! `eink-ssd1677` — a `no_std` async driver for the SSD1677 / SSD2677 e-ink
+//! `epd-ssd167x` — a `no_std` async driver for the SSD1677 / SSD2677 e-ink
 //! controller (Good Display GDEM0397T81P, 800×480, Carta 1200).
 //!
 //! Salvaged verbatim from the retired v1 firmware (`crates/firmware/src/display/

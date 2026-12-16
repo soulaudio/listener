@@ -201,7 +201,7 @@ QFN-40 to **DIP-44** rather than DIP-40: same 40 pads, a wider carrier. More sto
 
 *Hirose*
 
-**Why:** The e-ink panel's 24-pin 0.5 mm FPC connector. `dap/eink-ssd1677` is written and has never driven a physical panel; this is the half of that link a distributor sells.
+**Why:** The e-ink panel's 24-pin 0.5 mm FPC connector. `dap/epd-ssd167x` is written and has never driven a physical panel; this is the half of that link a distributor sells.
 
 **Substitute — `FH34SRJ-24S-0.5SH(50)`** · mouser, 24756 in stock, 1.28 EUR (≈ 1.28 EUR)
 

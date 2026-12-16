@@ -12,7 +12,7 @@ const FIRMWARE_SRC_DIRS: &[&str] = &[
     // The real SSD1677 e-ink display driver (Phase E). No logging yet, but it is a
     // firmware adapter that lands in the board, so the facade rule covers it now —
     // before its logging is written.
-    "eink-ssd1677/src",
+    "epd-ssd167x/src",
 ];
 
 /// Banned substrings (logging that is not the `obs` facade). `defmt::Debug2Format` /

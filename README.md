@@ -50,7 +50,7 @@ dap/                 # ACTIVE STM32H7A3 firmware (its own workspace)
 ├── sim/             # dap-sim: host simulation adapters + RTF benches
 ├── board-h7a3/      # the embassy 0.6 / HAL entry point (thumbv7em binary)
 ├── arch-tests/      # H7A3 memory-map + per-region SRAM budget fitness tests
-└── eink-ssd1677/    # SSD1677/SSD2677 e-ink panel driver (salvaged from v1)
+└── epd-ssd167x/     # SSD1677/SSD2677 e-ink panel driver (salvaged from v1)
 eink-ui/             # standalone no_std/no-alloc e-ink UI toolkit (own workspace)
 crates/eink/eink-specs/   # pure panel-spec data (dap consumes it cross-workspace)
 xtask/               # dev + gate tooling (cargo xtask precommit|verify)
@@ -63,7 +63,7 @@ one) for decoding.
 
 ```bash
 # Host checks for the active firmware (needs ../soul-audio-core checked out):
-cd dap && cargo test               # dap-core / dap-sim / arch-tests / eink-ssd1677
+cd dap && cargo test               # dap-core / dap-sim / arch-tests / epd-ssd167x
 cd dap && cargo clippy --workspace --all-targets -- -D warnings
 
 # Cross-build the board binary for the STM32H7A3:

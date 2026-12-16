@@ -15,7 +15,7 @@
 # soul-audio-core repo (its own CI already gates it -- see that repo's
 # `crates/*/src/lib.rs`). This script only enumerates crates that physically
 # live in THIS repo's embedded path: dap-core, dap-sim, board-h7a3, the
-# standalone eink-ui toolkit, the salvaged eink-ssd1677 e-ink driver, and
+# standalone eink-ui toolkit, the salvaged epd-ssd167x e-ink driver, and
 # eink-specs (pure panel-spec data). The v1 firmware stack that used to be
 # listed here (eink-system/eink-components, and the allowlisted host-only
 # eink-emulator that needed Win32 unsafe) was retired, so there are no longer
@@ -46,9 +46,9 @@ ENFORCED_CRATES=(
   "board-h7a3:dap/board-h7a3/src/main.rs"
   # eink-ui: the standalone no_std/no-alloc UI toolkit the DAP now draws with.
   "eink-ui:eink-ui/src/lib.rs"
-  # eink-ssd1677: the SSD1677 e-ink driver salvaged from the retired v1 firmware
+  # epd-ssd167x: the SSD1677 e-ink driver salvaged from the retired v1 firmware
   # (its one keepable piece); no_std, unsafe-free, forbid(unsafe) at its root.
-  "eink-ssd1677:dap/eink-ssd1677/src/lib.rs"
+  "epd-ssd167x:dap/epd-ssd167x/src/lib.rs"
   # storage-fat32: the real FAT32 SD Storage adapter (embedded-sdmmc); the
   # &'static VolumeManager design keeps it unsafe-free, so forbid it.
   "storage-fat32:dap/storage-fat32/src/lib.rs"

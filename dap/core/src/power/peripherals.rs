@@ -275,7 +275,7 @@ impl Peripheral {
 ///   unsafe attributes, so that crate **cannot** place a static there as it
 ///   stands. Placement needs either a narrowly-scoped `expect(unsafe_code)` with
 ///   justification, or a small sibling crate owning the placement behind a safe
-///   API (the shape `eink-ssd1677` already uses).
+///   API (the shape `epd-ssd167x` already uses).
 ///
 /// DTCM/ITCM remain genuinely unlinked, hence still gated.
 ///

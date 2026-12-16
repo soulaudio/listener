@@ -12,7 +12,7 @@ memory-safety bug on that path is a field defect with no sandbox to contain it.
 ## Decision
 
 Every crate on the embedded path (`dap-core`, `board-h7a3`, `storage-fat32`,
-`eink-ssd1677`) carries `#![forbid(unsafe_code)]`. No `unsafe` block, directly or
+`epd-ssd167x`) carries `#![forbid(unsafe_code)]`. No `unsafe` block, directly or
 through a macro.
 
 ## Consequences

@@ -6,7 +6,7 @@ members = [
     # retired — the active firmware lives in the excluded `dap/` workspace. Only
     # two members remain here: `eink-specs` (pure panel-spec data the dap board's
     # display driver consumes cross-workspace) and `xtask` (the dev/gate tooling).
-    # The salvageable SSD1677 driver moved to `dap/eink-ssd1677`.
+    # The salvageable SSD1677 driver moved to `dap/epd-ssd167x`.
     "crates/eink/eink-specs",
     "xtask",
 ]

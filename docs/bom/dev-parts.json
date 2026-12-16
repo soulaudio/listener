@@ -123,7 +123,7 @@
       "qty": 2,
       "mpn": "FH12-24S-0.5SH(55)",
       "manufacturer": "Hirose",
-      "why": "The e-ink panel's 24-pin 0.5 mm FPC connector. `dap/eink-ssd1677` is written and has never driven a physical panel; this is the half of that link a distributor sells.",
+      "why": "The e-ink panel's 24-pin 0.5 mm FPC connector. `dap/epd-ssd167x` is written and has never driven a physical panel; this is the half of that link a distributor sells.",
       "alt_search": "FPC FFC ZIF connector 24 way 0.5mm",
       "alternates": [
         {

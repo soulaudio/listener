@@ -38,7 +38,7 @@ git clone https://github.com/soulaudio/core   # sibling, not nested
 Then the three workspaces, per [README.md](README.md#quick-start):
 
 ```sh
-cd dap      && cargo test                       # dap-core / dap-sim / arch-tests / eink-ssd1677
+cd dap      && cargo test                       # dap-core / dap-sim / arch-tests / epd-ssd167x
 cd eink-ui  && cargo test --features std        # the no_std UI toolkit
 cargo xtask verify                              # everything, the way CI runs it
 ```

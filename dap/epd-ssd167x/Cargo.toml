@@ -1,11 +1,11 @@
 [package]
-name = "eink-ssd1677"
+name = "epd-ssd167x"
 version = "0.1.0"
 edition = "2021"
 # Internal firmware crate, never published — marks it private so cargo-deny's
 # `[licenses] private.ignore` skips it (the repo is MIT OR Apache-2.0; see LICENSE).
 publish = false
-description = "no_std async driver for the SSD1677/SSD2677 e-ink controller (Good Display GDEM0397T81P, 800x480), salvaged from the retired v1 firmware for board-h7a3's Phase-E display port."
+description = "no_std async driver for the SSD1677/SSD2677 e-ink controller family, generic over panel (Good Display GDEM0397T81P 800x480, Waveshare 3.7\" 280x480)."
 
 [dependencies]
 # Generic over embedded-hal 1.0 / embedded-hal-async 1.0 — no embassy, no HAL.

@@ -7,7 +7,7 @@
 ## Context
 
 Two crates represent abandoned v1 directions: `epd-waveshare` (the old e-ink
-driver, replaced by the in-house `eink-ssd1677`) and `minimp3` (an FFI C decoder,
+driver, replaced by the in-house `epd-ssd167x`) and `minimp3` (an FFI C decoder,
 replaced by `soul-audio-core`'s pure-Rust decode). Either re-entering the graph
 silently would reintroduce `unsafe` FFI or a driver the design has moved off.
 

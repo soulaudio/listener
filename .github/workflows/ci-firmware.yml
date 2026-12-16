@@ -339,7 +339,7 @@ jobs:
   # forbid-unsafe-coverage — Rule 2 (no `unsafe`) coverage gate
   #
   # tools/check-forbid-unsafe.sh greps every embedded-path crate's crate-root
-  # file (dap-core, dap-sim, board-h7a3, eink-ui, eink-ssd1677, eink-specs) for
+  # file (dap-core, dap-sim, board-h7a3, eink-ui, epd-ssd167x, eink-specs) for
   # `#![forbid(unsafe_code)]` and fails, naming the offender, the instant one
   # is missing it (a new crate added without the attribute, or an existing
   # `forbid` weakened during a refactor). There are no longer any allowlisted

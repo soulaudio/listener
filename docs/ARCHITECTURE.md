@@ -25,7 +25,7 @@ dap/
   sim/           dap-sim  — host adapters (SimSink/SimStorage/…) + the headless e2e tests
   board-h7a3/    the real STM32H7A3 firmware binary (Embassy 0.6; stub ports until Phase E)
   storage-fat32/ real FAT32 SD Storage adapter (embedded-sdmmc over a BlockDevice)
-  eink-ssd1677/  real e-ink panel driver
+  epd-ssd167x/   real e-ink panel driver
   arch-tests/    host fitness functions (memory map / per-region budgets / footprint roster)
 eink-ui/         no_std, no-alloc UI toolkit (flex layout + widgets)
 crates/eink/…    panel hardware specs (eink-specs)
@@ -92,7 +92,7 @@ builds for the host and for `thumbv7em-none-eabihf` unchanged. Modules:
   adapters the board uses until Phase E. These may depend on anything below.
 
 Adapters live **outside** dap-core: `dap-sim` (host), and
-`board-h7a3`/`storage-fat32`/`eink-ssd1677` (real). They implement `ports`;
+`board-h7a3`/`storage-fat32`/`epd-ssd167x` (real). They implement `ports`;
 dap-core never names a concrete adapter.
 
 ---
