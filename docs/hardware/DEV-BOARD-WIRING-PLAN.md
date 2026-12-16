@@ -107,6 +107,36 @@ by ADR 0007. Repeated here so this doc is the single source of truth.
 > GPIO chip-select, so the alternate functions are irrelevant. SCK/MISO/MOSI are
 > the real SPI3 AF6 pins.
 
+### Pmod MicroSD breakout — physical pin order (silk only labels VCC + GND)
+
+The Digilent **Pmod MicroSD** silk-labels only **VCC** and **GND**; the four signal
+pins are fixed by the Pmod SPI (Type 2A) standard, not printed. Use VCC/GND as the
+landmark — **VCC is the corner pin, GND sits right next to it** — and count the
+signals in from there. J1 **top row**, in physical order:
+
+| J1 pin | Signal | Wire | → NUCLEO (CN8) |
+|---|---|---|---|
+| 1 | ~CS  | orange | PC9 · pin 4 |
+| 2 | MOSI | blue   | PC12 · pin 10 |
+| 3 | MISO | green  | PC11 · pin 8 |
+| 4 | SCK  | yellow | PC10 · pin 6 |
+| 5 | GND  | brown  | `−` rail |
+| 6 | VCC  | grey\* | `+` rail |
+
+From the labelled **VCC** end inward the colours read: **VCC → GND → yellow(SCK) →
+green(MISO) → blue(MOSI) → orange(CS)**. The two easiest to transpose — and the ones
+that stop the card answering — are **SCK(yellow)** and **MOSI(blue)**: confirm yellow
+is on J1-4 (next-but-one from GND) and blue is on J1-2.
+
+\* the current dev rig uses a **white** wire for VCC; grey is the scheme colour —
+either is fine as long as it lands on VCC, never a signal pin.
+
+Bottom row (J2) is the 4-bit SD-data mode: pin 7 DAT1, pin 8 DAT2, **pin 9 CD
+(card-detect)**, pin 10 NC, pin 11 GND, pin 12 VCC. Wiring **CD (pin 9)** to a spare
+GPIO enables interrupt-driven card insert/remove events; it is unused for SPI storage.
+
+Source: [Digilent Pmod MicroSD reference manual](https://digilent.com/reference/pmod/pmodmicrosd/reference-manual).
+
 ---
 
 ## 3. E-paper display — SPI1 on CN7 (SSD1677, write-only 4-wire)
