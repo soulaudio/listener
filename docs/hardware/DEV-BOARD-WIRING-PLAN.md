@@ -79,8 +79,29 @@ mode 0, ~4 MHz; see `DISPLAY-SSD1677-3IN7.md` for the panel/power-safety detail.
 | DC       | PD15 | D9  (pin 18) | GPIO out (low=cmd/high=data) | green |
 | RST      | PA6  | D12 (pin 12) | GPIO out (ex-MISO, unused) | brown |
 | BUSY     | PB9  | D14 (pin 4)  | GPIO **in** (active-HIGH) | grey |
-| VCC      | —    | CN7 pin 7 (3V3) | power | orange |
+| VCC      | —    | CN8 pin 7 (3V3) | power | orange |
 | GND      | —    | CN7 pin 8 | ground | black |
+
+### ⚠ Waveshare cable colours ≠ project convention (physical, confirmed)
+The HAT ships with a **fixed 8-wire cable whose colours INVERT our convention** —
+go by the HAT silk **label**, and when wiring by colour use *this* map, not the
+3V3=orange/GND=black convention:
+
+| Cable colour | HAT label | → NUCLEO (Dxx / CN pin) |
+|---|---|---|
+| **grey**   | VCC  | 3V3 (CN8 pin 7) |
+| **brown**  | GND  | GND (CN7 pin 8) |
+| **blue**   | DIN  | D11 (CN7 pin 14) |
+| **yellow** | CLK  | D13 (CN7 pin 10) |
+| **orange** | CS   | D10 (CN7 pin 16) |
+| **green**  | DC   | D9  (CN7 pin 18) |
+| **white**  | RST  | D12 (CN7 pin 12) |
+| **purple** | BUSY | D14 (CN7 pin 4) |
+
+**Trap:** on this cable **grey = VCC** (power) and **orange = CS** (a signal) —
+the opposite of the project convention where orange=3V3. Power is GREY, ground is
+BROWN. Connect brown(GND) first, grey(VCC) last → **3V3, not 5V**; keep clear of
+D8 (PG9/SMPS_EN, one pin past green/D9).
 
 ### ⚠ PA5/D13 solder-bridge — corrected
 Earlier notes said "needs SB65 ON / SB54 OFF." **That is backwards.** Per UM2408
