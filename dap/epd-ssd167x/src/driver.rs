@@ -556,6 +556,14 @@ where
         if x_end > P::WIDTH || y_end > P::HEIGHT {
             return Err(DisplayError::InvalidCoordinate);
         }
+        // NOTE: `x_byte_start`/`x_byte_end` fold in `P::X_OFFSET` because they are used
+        // directly as the controller's RAM-window X address (set_ram_x_range /
+        // set_ram_x_counter below). `x_byte_start` is then ALSO passed to
+        // `write_region` as the framebuffer byte index. That dual use is only
+        // correct while `P::X_OFFSET == 0` (true for both current panels — see
+        // `panel.rs`). A future panel with a nonzero `X_OFFSET` (RAM-window origin
+        // != framebuffer origin) must split these into separate RAM-address and
+        // framebuffer-index values; no test currently exercises `X_OFFSET != 0`.
         let x_byte_start = (xu / 8) as u8 + P::X_OFFSET;
         let x_byte_end = ((x_end / 8) as u8).saturating_sub(1) + P::X_OFFSET;
         let y0 = Self::y_to_ram(yu as u16).ok_or(DisplayError::InvalidCoordinate)?;
@@ -570,6 +578,8 @@ where
         self.set_ram_y_counter_raw(y0).await?;
 
         self.send_command(Command::WriteRamBW).await?;
+        // NOTE: reusing `x_byte_start` (RAM address, includes `P::X_OFFSET`) as the
+        // framebuffer byte index here — see the NOTE above where it's computed.
         self.write_region(x_byte_start as usize, yu as usize, w_bytes, h as usize)
             .await?;
 
@@ -1665,6 +1675,20 @@ mod tests {
             drv.refresh_partial_area(area).await,
             Err(DisplayError::InvalidCoordinate),
         );
+        // width = 12 is not a multiple of 8.
+        let bad_width = Rectangle::new(Point::new(0, 0), Size::new(12, 8));
+        assert_eq!(
+            drv.refresh_partial_area(bad_width).await,
+            Err(DisplayError::InvalidCoordinate),
+            "width not a multiple of 8 must be rejected"
+        );
+        // y_end = 10_000 >> HEIGHT (480): out-of-bounds rectangle.
+        let out_of_bounds = Rectangle::new(Point::new(0, 0), Size::new(8, 10_000));
+        assert_eq!(
+            drv.refresh_partial_area(out_of_bounds).await,
+            Err(DisplayError::InvalidCoordinate),
+            "out-of-bounds rectangle (y_end > HEIGHT) must be rejected"
+        );
         spi.done();
         dc.done();
         rst.done();
@@ -1751,13 +1775,91 @@ mod tests {
     // -----------------------------------------------------------------------
 
     /// `refresh_fast` drives `OTP_FAST` (0xC7 on Gdem), not the partial byte.
+    ///
+    /// Behavioral (not just const) coverage: drives `refresh_fast()` end-to-end and
+    /// asserts the exact emitted SPI byte stream — `set_full_window` (0x44/0x45/0x4E/
+    /// 0x4F), the full 48 000-byte framebuffer flush via `WriteRamBW` (0x24, in
+    /// 256-byte chunks — 187×256 + 1×128 = 48 000), `DisplayUpdateCtrl1` (0x21,
+    /// [0x40,0x00]), `DisplayUpdateCtrl2` (0x22, [`OTP_FAST`=0xC7] — NOT
+    /// `OTP_PARTIAL`=0xFC), then `MasterActivation` (0x20) and one `wait_busy` poll.
+    /// `Gdem0397t81p::LUTS == None`, so no `0x32` WriteLut is emitted.
     #[tokio::test]
     async fn fast_refresh_uses_fast_mode_byte() {
-        // Building expectations for a full flush (48 000 bytes in 256-byte chunks)
-        // is heavy; the windowed-partial test above is the substantive byte-level
-        // proof that the dual-plane + window machinery is correct. This test locks
-        // the fast/partial byte distinction the fast path is wired to.
+        const FB_LEN: usize = 48_000;
+        const CHUNK: usize = 256;
+        // 187 full 256-byte chunks + one 128-byte remainder = 48 000 bytes.
+        assert_eq!(187 * CHUNK + 128, FB_LEN);
+
+        let mut spi_expectations: Vec<SpiTransaction<u8>> = vec![];
+        let mut dc_expectations: Vec<PinTransaction> = vec![];
+
+        // set_full_window(): 4 cmd+data pairs.
+        let full_window: [(Command, &[u8]); 4] = [
+            (Command::SetRamXRange, &[0x00, 0x00, 0x63, 0x00]),
+            (Command::SetRamYRange, &[0xDF, 0x01, 0x00, 0x00]),
+            (Command::SetRamXCounter, &[0x00, 0x00]),
+            (Command::SetRamYCounter, &[0xDF, 0x01]),
+        ];
+        for (cmd, data) in full_window {
+            spi_expectations.extend(spi_device_write(&[cmd_byte(cmd)]));
+            spi_expectations.extend(spi_device_write(data));
+            dc_expectations.push(PinTransaction::set(PinState::Low)); // cmd
+            dc_expectations.push(PinTransaction::set(PinState::High)); // data
+        }
+
+        // flush_framebuffer(): WriteRamBW cmd, then the framebuffer (all 0xFF
+        // after `new()`) in 256-byte chunks (one DC high + one SPI write each).
+        spi_expectations.extend(spi_device_write(&[cmd_byte(Command::WriteRamBW)]));
+        dc_expectations.push(PinTransaction::set(PinState::Low)); // WriteRamBW cmd
+        let mut offset = 0;
+        let mut num_chunks = 0;
+        while offset < FB_LEN {
+            let end = (offset + CHUNK).min(FB_LEN);
+            let len = end - offset;
+            spi_expectations.extend(spi_device_write(&vec![0xFFu8; len]));
+            dc_expectations.push(PinTransaction::set(PinState::High));
+            offset = end;
+            num_chunks += 1;
+        }
+        assert_eq!(num_chunks, 188, "187×256 + 1×128 = 48 000 ⇒ 188 chunks");
+
+        // DisplayUpdateCtrl1 [0x40, 0x00] (bypass red RAM).
+        spi_expectations.extend(spi_device_write(&[cmd_byte(Command::DisplayUpdateCtrl1)]));
+        spi_expectations.extend(spi_device_write(&[0x40, 0x00]));
+        dc_expectations.push(PinTransaction::set(PinState::Low));
+        dc_expectations.push(PinTransaction::set(PinState::High));
+
+        // Gdem0397t81p::LUTS == None ⇒ no WriteLut (0x32) is emitted here.
+
+        // DisplayUpdateCtrl2 [OTP_FAST = 0xC7] — the behavioral point: fast, not partial.
         assert_eq!(Gdem0397t81p::OTP_FAST, 0xC7);
         assert_ne!(Gdem0397t81p::OTP_FAST, Gdem0397t81p::OTP_PARTIAL);
+        spi_expectations.extend(spi_device_write(&[cmd_byte(Command::DisplayUpdateCtrl2)]));
+        spi_expectations.extend(spi_device_write(&[Gdem0397t81p::OTP_FAST]));
+        dc_expectations.push(PinTransaction::set(PinState::Low));
+        dc_expectations.push(PinTransaction::set(PinState::High));
+
+        // MasterActivation (bare command, no data).
+        spi_expectations.extend(spi_device_write(&[cmd_byte(Command::MasterActivation)]));
+        dc_expectations.push(PinTransaction::set(PinState::Low));
+
+        let mut spi = SpiMock::new(&spi_expectations);
+        let mut dc = dc_pin(&dc_expectations);
+        let mut rst = idle_pin();
+        let mut busy = busy_pin_sequence(1); // one wait_busy poll after MasterActivation
+
+        let mut drv = Ssd167x::<Gdem0397t81p, _, _, _, _, _>::new(
+            spi.clone(),
+            dc.clone(),
+            rst.clone(),
+            busy.clone(),
+            NoopDelay,
+        );
+        drv.refresh_fast().await.expect("refresh_fast must succeed");
+
+        spi.done();
+        dc.done();
+        rst.done();
+        busy.done();
     }
 }
