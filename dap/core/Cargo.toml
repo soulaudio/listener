@@ -42,3 +42,12 @@ eink-specs = { workspace = true }
 # `Gray4`/`DrawTarget`/`Rectangle` in this crate's `display` port are the exact
 # same types.
 embedded-graphics = "0.8.1"
+
+# NOTE: build-time git provenance (VERGEN_GIT_SHA / _DESCRIBE / _DIRTY +
+# VERGEN_BUILD_TIMESTAMP, read via option_env! in `identity`) is emitted by a
+# dependency-free `build.rs` that shells to `git`. The pure-Rust `vergen-gix`
+# backend (#95's preference) was not usable here: vergen-gix 10.x requires rustc
+# 1.96 while this toolchain is pinned at 1.93.1 and the workspace MSRV is 1.75, so
+# it would raise the effective build requirement far above MSRV and pull the large
+# `gix` tree through supply-chain. The git-CLI build.rs degrades gracefully when
+# git is absent (the option_env! sites yield None). See docs/adr/0019.
