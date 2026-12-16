@@ -73,10 +73,16 @@ pub async fn run(
         let t = Instant::now();
         let r = epd.refresh_full().await;
         let ms = t.elapsed().as_millis();
-        if r.is_err() || ms < 50 {
+        let busy_ms = epd.last_busy_ms();
+        if r.is_err() || busy_ms < 50 {
             busy_ok = false;
         }
-        obs::info!("BENCH_SAMPLE mode=full run={=u32} ms={=u64}", i, ms);
+        obs::info!(
+            "BENCH_SAMPLE mode=full run={=u32} ms={=u64} busy_ms={=u32}",
+            i,
+            ms,
+            busy_ms
+        );
     }
     obs::info!("BENCH_MODE mode=full busy_asserted={=bool}", busy_ok);
 
@@ -87,10 +93,16 @@ pub async fn run(
         let t = Instant::now();
         let r = epd.refresh_fast().await;
         let ms = t.elapsed().as_millis();
-        if r.is_err() || ms < 50 {
+        let busy_ms = epd.last_busy_ms();
+        if r.is_err() || busy_ms < 50 {
             busy_ok = false;
         }
-        obs::info!("BENCH_SAMPLE mode=fast run={=u32} ms={=u64}", i, ms);
+        obs::info!(
+            "BENCH_SAMPLE mode=fast run={=u32} ms={=u64} busy_ms={=u32}",
+            i,
+            ms,
+            busy_ms
+        );
     }
     obs::info!("BENCH_MODE mode=fast busy_asserted={=bool}", busy_ok);
 
@@ -101,10 +113,16 @@ pub async fn run(
         let t = Instant::now();
         let r = epd.refresh_partial().await;
         let ms = t.elapsed().as_millis();
-        if r.is_err() || ms < 50 {
+        let busy_ms = epd.last_busy_ms();
+        if r.is_err() || busy_ms < 50 {
             busy_ok = false;
         }
-        obs::info!("BENCH_SAMPLE mode=partial_full run={=u32} ms={=u64}", i, ms);
+        obs::info!(
+            "BENCH_SAMPLE mode=partial_full run={=u32} ms={=u64} busy_ms={=u32}",
+            i,
+            ms,
+            busy_ms
+        );
     }
     obs::info!(
         "BENCH_MODE mode=partial_full busy_asserted={=bool}",

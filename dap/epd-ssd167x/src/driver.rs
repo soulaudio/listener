@@ -153,6 +153,13 @@ pub struct Ssd167x<P: Panel, SPI, DC, RST, BUSY, DELAY> {
     delay: DELAY,
     refresh_mode: RefreshMode,
     partial_refresh_count: u8,
+    /// How long BUSY was actually asserted (HIGH) during the last
+    /// [`wait_refresh`](Ssd167x::wait_refresh), in ms, *before* the waveform floor
+    /// was applied. A value near 0 means BUSY never engaged (the floor carried the
+    /// whole wait); a value near the waveform duration means BUSY is working and the
+    /// timing is a genuine measurement. Diagnostic only — read via
+    /// [`last_busy_ms`](Ssd167x::last_busy_ms).
+    last_busy_ms: u32,
     /// 1bpp packed framebuffer, sized exactly for `P` (800×480 / 8 = 48 000
     /// bytes for [`Gdem0397t81p`](crate::panel::Gdem0397t81p)).
     ///
@@ -199,6 +206,7 @@ where
             delay,
             refresh_mode: RefreshMode::Full,
             partial_refresh_count: 0,
+            last_busy_ms: 0,
             framebuffer: P::Buffer::blank(),
         }
     }
@@ -272,26 +280,64 @@ where
     ///
     /// Unlike [`Ssd167x::wait_busy`], this never returns `Timeout`: BUSY is
     /// advisory here, so a stuck line must not fail an otherwise-valid refresh.
+    ///
+    /// Two-phase to avoid the classic e-ink *poll-too-early* race: after
+    /// `MasterActivation` the controller takes a short time to raise BUSY, so a
+    /// single immediate poll catches the idle-low level and wrongly concludes
+    /// "done". Phase 1 waits (bounded) for BUSY to *assert*; phase 2 waits for it to
+    /// *clear*. If it never asserts (dead or absent line), the floor still carries
+    /// the full hold.
     async fn wait_refresh(&mut self, floor_ms: u32) -> Result<(), DisplayError> {
-        const POLL_MS: u32 = 10;
-        // Trust BUSY up to the floor plus a short grace, so a slow/cold panel that
-        // holds BUSY slightly past the typical duration is still honored, while a
-        // stuck-HIGH line falls through to the floor instead of hanging forever.
-        let max_polls = floor_ms.div_ceil(POLL_MS).saturating_add(50);
-        let mut elapsed_ms = 0u32;
-        for _ in 0..max_polls {
-            if !self.busy.is_high().map_err(|_| DisplayError::Gpio)? {
+        const POLL_MS: u32 = 2;
+        // Bounded window for BUSY to rise after activation before we give up on it.
+        const RISE_WINDOW_MS: u32 = 50;
+
+        // Phase 1 — wait for BUSY to ASSERT (go HIGH).
+        let mut rose = false;
+        let mut rise_ms = 0u32;
+        while rise_ms < RISE_WINDOW_MS {
+            if self.busy.is_high().map_err(|_| DisplayError::Gpio)? {
+                rose = true;
                 break;
             }
             self.delay.delay_ms(POLL_MS).await;
-            elapsed_ms = elapsed_ms.saturating_add(POLL_MS);
+            rise_ms = rise_ms.saturating_add(POLL_MS);
         }
-        if elapsed_ms < floor_ms {
-            self.delay
-                .delay_ms(floor_ms.saturating_sub(elapsed_ms))
-                .await;
+
+        // Phase 2 — if it asserted, wait for BUSY to CLEAR (a genuine measurement).
+        let mut busy_ms = 0u32;
+        if rose {
+            // Allow BUSY to run well past the floor (slow/cold panel) before capping.
+            let max_polls = floor_ms.div_ceil(POLL_MS).saturating_add(500);
+            for _ in 0..max_polls {
+                if !self.busy.is_high().map_err(|_| DisplayError::Gpio)? {
+                    break;
+                }
+                self.delay.delay_ms(POLL_MS).await;
+                busy_ms = busy_ms.saturating_add(POLL_MS);
+            }
+        }
+        // Record the *real* BUSY-asserted time (before the floor) for diagnostics.
+        self.last_busy_ms = busy_ms;
+
+        // Phase 3 — floor: hold at least the waveform duration regardless of BUSY, so
+        // a flaky or absent BUSY line can't leave a half-drawn image.
+        let waited = if rose { busy_ms } else { rise_ms };
+        if waited < floor_ms {
+            self.delay.delay_ms(floor_ms.saturating_sub(waited)).await;
         }
         Ok(())
+    }
+
+    /// Milliseconds BUSY was actually asserted during the last refresh, before the
+    /// waveform floor was applied (see [`wait_refresh`](Ssd167x::wait_refresh)).
+    ///
+    /// Diagnostic: ~0 ⇒ BUSY never engaged (floor carried the wait, timing is the
+    /// configured floor, not a measurement); ≈ waveform duration ⇒ BUSY is live and
+    /// the refresh timing is genuinely measured.
+    #[must_use]
+    pub fn last_busy_ms(&self) -> u32 {
+        self.last_busy_ms
     }
 
     // -----------------------------------------------------------------------
