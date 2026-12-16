@@ -8,9 +8,55 @@ the Morpho CN11/CN12 are unpopulated by default and don't hold loose jumpers).
 
 Every pin here is checked against the **H7A3-specific** UM2408 *Table 18* (not
 the H745/H755 *Table 17* — they differ) and the STM32H7A3 datasheet AF tables,
-then run through **three validation passes** (§7). Wire colours follow the
-project convention: **3V3 = orange, 5V = red, GND = black**, signals coloured
-per bus below — cite them when wiring.
+then run through **three validation passes** (§7).
+
+## Wire-colour scheme (anchored on the e-paper cable)
+
+The rig uses **one** colour language, taken from the Waveshare e-Paper HAT's
+**fixed 8-wire cable** — so the display needs no colour adapter and every other
+peripheral's jumpers match the same logic. Cite these when wiring:
+
+| Colour | Role | (e-ink cable anchor) |
+|---|---|---|
+| **grey** | 3V3 / VCC — power | VCC |
+| **red** | **5V** — only where a part needs it; the one non-cable colour, kept distinct from grey so 3V3↔5V can't be confused | — |
+| **brown** | GND | GND |
+| **yellow** | clock — SPI SCK, I²S BCLK, encoder A | CLK |
+| **blue** | data, MCU→device — SPI MOSI, I²S SD/DIN | DIN |
+| **orange** | chip-select — SPI CS/NSS | CS |
+| **green** | 2nd data/control line — SPI MISO, display DC, I²S LRCLK, encoder B | DC |
+| **white** | reset / enable — display RST, DAC AMP_EN/mute | RST |
+| **purple** | interrupt / input — display BUSY, encoder SW, push-buttons | BUSY |
+
+> **The one safety rule the colours encode:** power is **grey** (3V3) or **red**
+> (5V) — never confuse the two. GND is **brown**. (If you're used to the old
+> 3V3=orange/GND=black convention: it's gone — orange now means **CS**, black is
+> unused.)
+
+## Power distribution (breadboard rail)
+
+Both the microSD (CN8) and the display (CN7) run from **3.3 V**, and CN8 exposes
+only **one** 3V3 hole (pin 7). Rather than fight over it, fan power out through a
+breadboard power rail:
+
+- **CN8 pin 7 (3V3, grey) → breadboard `+` rail**
+- **CN8 pin 11 or 13 (GND, brown) → breadboard `−` rail** (CN8 has two GND holes)
+- Every peripheral taps the rails: **VCC → `+`, GND → `−`**. Only **power/GND** ride
+  the rail — every SPI/I²S/control signal stays **point-to-point** to its own
+  CN7/CN8/CN9/CN10 hole.
+
+Electrically it's one 3V3 net + one GND net, identical to plugging into the board
+directly; it just removes the single-3V3-hole limit so SD + display (+ later audio)
+share the same feed.
+
+**Verify before plugging any device onto the rail** (the "don't fry it" pass):
+1. Meter **~3.3 V** between the rails, correct polarity (`+` = the pin-7 wire). A
+   reversed rail or a VCC↔GND cross back-powers every part on it.
+2. The grey feed is **pin 7 (3V3)**, never **pin 9 (5V)** — both the SD breakout and
+   the e-ink logic are 3.3 V parts.
+3. If the breadboard splits its power rail mid-strip, bridge the halves (or keep both
+   devices on one half); buzz the rail end-to-end.
+4. GND via CN8 keeps a **common ground** with the MCU — required.
 
 Companion docs: storage = this plan's SD section + the `bench`/harness;
 display pane = `DISPLAY-SSD1677-3IN7.md`; production truth = `dap/hw-spec/src/pinmap.rs`
@@ -50,12 +96,12 @@ by ADR 0007. Repeated here so this doc is the single source of truth.
 
 | Signal | STM32 | Zio (CN8) | AF / role | Wire |
 |---|---|---|---|---|
-| CS   | PC9  | D44 (pin 4)  | GPIO out (soft-CS) | white |
+| CS   | PC9  | D44 (pin 4)  | GPIO out (soft-CS) | orange |
 | SCK  | PC10 | D45 (pin 6)  | SPI3_SCK (AF6) | yellow |
 | MISO | PC11 | D46 (pin 8)  | SPI3_MISO (AF6) | green |
 | MOSI | PC12 | D47 (pin 10) | SPI3_MOSI (AF6) | blue |
-| 3V3  | —    | CN8 pin 7    | power | orange |
-| GND  | —    | CN8 pin 11/13| ground | black |
+| 3V3  | —    | `+` rail (from CN8 pin 7) | power | grey |
+| GND  | —    | `−` rail (from CN8 pin 11/13) | ground | brown |
 
 > Note: PC9's silkscreen name is `SDMMC_D1/SAI2_EXTCLK`; we use it as a plain
 > GPIO chip-select, so the alternate functions are irrelevant. SCK/MISO/MOSI are
@@ -71,26 +117,28 @@ MISO), so SPI1_MISO (PA6) is repurposed as a control GPIO. All six signals live
 on CN7 D9–D15 — one contiguous bundle. Panel is 3.3 V (onboard level shifter),
 mode 0, ~4 MHz; see `DISPLAY-SSD1677-3IN7.md` for the panel/power-safety detail.
 
+The display's **fixed cable is the colour anchor** for the whole rig (§ Wire-colour
+scheme), so its Wire column below is the actual cable — no adapter needed:
+
 | Signal | STM32 | Zio (CN7) | AF / role | Wire |
 |---|---|---|---|---|
-| SCK      | PA5  | D13 (pin 10) | SPI1_SCK (AF5) | yellow |
+| SCK/CLK  | PA5  | D13 (pin 10) | SPI1_SCK (AF5) | yellow |
 | MOSI/DIN | PA7  | D11 (pin 14) | SPI1_MOSI (AF5) | blue |
-| CS       | PD14 | D10 (pin 16) | GPIO out (native SPI1_CS pin) | white |
+| CS       | PD14 | D10 (pin 16) | GPIO out (native SPI1_CS pin) | orange |
 | DC       | PD15 | D9  (pin 18) | GPIO out (low=cmd/high=data) | green |
-| RST      | PA6  | D12 (pin 12) | GPIO out (ex-MISO, unused) | brown |
-| BUSY     | PB9  | D14 (pin 4)  | GPIO **in** (active-HIGH) | grey |
-| VCC      | —    | CN8 pin 7 (3V3) | power | orange |
-| GND      | —    | CN7 pin 8 | ground | black |
+| RST      | PA6  | D12 (pin 12) | GPIO out (ex-MISO, unused) | white |
+| BUSY     | PB9  | D14 (pin 4)  | GPIO **in** (active-HIGH) | purple |
+| VCC      | —    | `+` rail (from CN8 pin 7, shared w/ SD) | power | grey |
+| GND      | —    | `−` rail (from CN8 pin 11/13) | ground | brown |
 
-### ⚠ Waveshare cable colours ≠ project convention (physical, confirmed)
-The HAT ships with a **fixed 8-wire cable whose colours INVERT our convention** —
-go by the HAT silk **label**, and when wiring by colour use *this* map, not the
-3V3=orange/GND=black convention:
+### Waveshare cable → NUCLEO (the physical mapping)
+The HAT ships a fixed 8-wire cable; identify each wire by the HAT silk **label**
+and plug it into the NUCLEO hole below (the colours already match the rig scheme):
 
 | Cable colour | HAT label | → NUCLEO (Dxx / CN pin) |
 |---|---|---|
-| **grey**   | VCC  | 3V3 (CN8 pin 7) |
-| **brown**  | GND  | GND (CN7 pin 8) |
+| **grey**   | VCC  | `+` rail (3V3, from CN8 pin 7) |
+| **brown**  | GND  | `−` rail (GND, from CN8 pin 11/13) |
 | **blue**   | DIN  | D11 (CN7 pin 14) |
 | **yellow** | CLK  | D13 (CN7 pin 10) |
 | **orange** | CS   | D10 (CN7 pin 16) |
@@ -98,10 +146,10 @@ go by the HAT silk **label**, and when wiring by colour use *this* map, not the
 | **white**  | RST  | D12 (CN7 pin 12) |
 | **purple** | BUSY | D14 (CN7 pin 4) |
 
-**Trap:** on this cable **grey = VCC** (power) and **orange = CS** (a signal) —
-the opposite of the project convention where orange=3V3. Power is GREY, ground is
-BROWN. Connect brown(GND) first, grey(VCC) last → **3V3, not 5V**; keep clear of
-D8 (PG9/SMPS_EN, one pin past green/D9).
+> **Power watch:** grey/brown go to the breadboard rails (§ Power distribution) —
+> **grey = 3V3 (fed from CN8 pin 7), NOT 5V (pin 9)**; connect GND before VCC. The 6
+> signal wires go straight to their CN7 holes; keep clear of **D8** (PG9/SMPS_EN,
+> one pin past green/D9).
 
 ### ⚠ PA5/D13 solder-bridge — corrected
 Earlier notes said "needs SB65 ON / SB54 OFF." **That is backwards.** Per UM2408
@@ -131,14 +179,14 @@ DAC, so PE2 (SAI_A_MCLK / D56) is left unconnected. BCLK at 48 kHz/16-bit/stereo
 | LRCLK ← FS  | PE4 | D57 (pin 16) | SAI1_FS_A (AF6) | green |
 | DIN ← SD    | PE6 | D59 (pin 20) | SAI1_SD_A (AF6) | blue |
 | AMP_EN/XSMT | PE3 | D60 (pin 22) | GPIO out (mute, optional) | white |
-| VIN/3V3     | —   | CN9 pin … (3V3) or CN8 3V3 | power | orange (3V3) / red (5V, see below) |
-| GND         | —   | CN9 pin 23 | ground | black |
+| VIN/3V3     | —   | CN9 3V3 or CN8 3V3 | power | grey (3V3) / red (5V, see below) |
+| GND         | —   | CN9 pin 23 | ground | brown |
 | MCLK        | PE2 | D56 (pin 14) | **not connected** | — |
 
 ### Which DAC
 - **PCM5102A (stereo, line/3.5 mm) — the real output path.** 3-wire I²S (SCK
   tied low → internal PLL synthesizes the clock; FMT/FLT tied low on the
-  breakout). Runs happily from **3V3 (orange)**. Line-level; per TI's spec it
+  breakout). Runs happily from **3V3 (grey)**. Line-level; per TI's spec it
   drives ≥1 kΩ, *not* headphones directly — fine for a line-out DAP stage.
   Optional soft-mute pin **XSMT → PE3** lets firmware mute across track changes
   (kills pops).
@@ -172,10 +220,10 @@ timer**; PC6/PC7 are the only clean TIM3_CH1/CH2 pair broken out to a Zio header
 
 | Signal | STM32 | Zio (CN10) | AF / role | Wire |
 |---|---|---|---|---|
-| ENC_A | PC6  | D16 (pin 1)  | TIM3_CH1 (AF2) | blue |
+| ENC_A | PC6  | D16 (pin 1)  | TIM3_CH1 (AF2) | yellow |
 | ENC_B | PC7  | D21 (pin 11) | TIM3_CH2 (AF2) | green |
-| ENC_SW| PB15 | D17 (pin 3)  | GPIO in, pull-up | white |
-| COM / switch leg | — | CN10 GND | ground | black |
+| ENC_SW| PB15 | D17 (pin 3)  | GPIO in, pull-up | purple |
+| COM / switch leg | — | CN10 GND | ground | brown |
 
 The push-switch (ENC_SW = the "scroll button" click) is a plain GPIO with
 firmware debounce (10–50 ms); the timer's encoder mode covers only A/B.
@@ -183,10 +231,11 @@ firmware debounce (10–50 ms); the timer's encoder mode covers only A/B.
 ### Push-buttons (momentary, active-low)
 | Signal | STM32 | Zio (CN10) | AF / role | Wire |
 |---|---|---|---|---|
-| BTN1 | PB12 | D19 (pin 7)  | GPIO in, pull-up | grey |
-| BTN2 | PE7  | D41 (pin 20) | GPIO in, pull-up | grey |
+| BTN1 | PB12 | D19 (pin 7)  | GPIO in, pull-up | purple |
+| BTN2 | PE7  | D41 (pin 20) | GPIO in, pull-up | purple |
 | onboard **B1** USER | PC13 | (on-board, no wiring) | GPIO in | — |
 
+Buttons are inputs → **purple** (label each, since several share the colour).
 One leg to the GPIO, the other to a CN10 GND pin; pressed = low. The onboard B1
 is a free third input for bring-up. Scale button count up later from the many
 free CN9/CN10 I/O pins (§6) with no re-plan.
@@ -198,9 +247,10 @@ free CN9/CN10 I/O pins (§6) with no re-plan.
 **Bundle per connector** (count by the silkscreen `Dxx` label):
 
 ```
-CN8  (storage) : D44 D45 D46 D47  + 3V3 + GND
-CN7  (display) : D9  D10 D11 D12 D13 D14  + 3V3(pin7) + GND(pin8)
-CN9  (audio)   : D57 D58 D59 D60  + 3V3 + GND(pin23)     [D56 MCLK unused]
+Power rail : CN8 pin 7 (3V3) -> breadboard '+' ; CN8 pin 11/13 (GND) -> breadboard '-'
+CN8  (storage) : D44 D45 D46 D47          [3V3/GND off the rail]
+CN7  (display) : D9 D10 D11 D12 D13 D14   [VCC/GND off the rail]
+CN9  (audio)   : D57 D58 D59 D60          [3V3 off the rail; GND CN9 pin23 or rail; D56 MCLK unused]
 CN10 (controls): D16 D17 D19 D21 D41  + GND
 ```
 
