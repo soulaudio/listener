@@ -1,5 +1,14 @@
-// Desktop/tooling crate — unwrap/expect/panic acceptable in non-embedded code.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+// Desktop/tooling crate — unwrap/expect/panic + arithmetic/indexing panics are
+// acceptable here (not embedded, no no-panic requirement; the firmware keeps the
+// strict restriction lints).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::type_complexity
+)]
 // TODO: Add rustdoc to all public items (tracked as tech debt)
 #![allow(missing_docs)]
 
@@ -18,6 +27,7 @@
 // `rust-version`, or drop the `msrv` job if the dap/ pivot has made it moot —
 // dap/ already needs stable/1.88+ for Embassy 0.6's let-chains).
 
+mod bench;
 mod commit_msg;
 mod doctor;
 mod gate;
@@ -69,6 +79,15 @@ enum Commands {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Benchmark e-ink refresh modes on hardware; writes dap/target/eink-bench-results.json.
+    Bench {
+        /// Validate the harness (clock accuracy, repeatability across 3 flashes, physics bands).
+        #[arg(long)]
+        selftest: bool,
+        /// Compare medians against a prior results JSON and flag regressions.
+        #[arg(long)]
+        compare: Option<String>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -81,5 +100,6 @@ fn main() -> Result<()> {
         Commands::Verify => gate::verify(),
         Commands::CheckCommitMsg { path } => commit_msg::check(&path),
         Commands::Preview { args } => preview::run(args),
+        Commands::Bench { selftest, compare } => bench::run(bench::BenchArgs { selftest, compare }),
     }
 }
