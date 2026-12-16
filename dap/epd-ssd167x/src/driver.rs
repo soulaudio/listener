@@ -1787,7 +1787,7 @@ mod tests {
     /// 0x4F), the full 48 000-byte framebuffer flush via `WriteRamBW` (0x24, in
     /// 256-byte chunks — 187×256 + 1×128 = 48 000), `DisplayUpdateCtrl1` (0x21,
     /// [0x40,0x00]), `DisplayUpdateCtrl2` (0x22, [`OTP_FAST`=0xC7] — NOT
-    /// `OTP_PARTIAL`=0xFC), then `MasterActivation` (0x20) and one `wait_busy` poll.
+    /// `OTP_PARTIAL`=0xCF), then `MasterActivation` (0x20) and one `wait_busy` poll.
     /// `Gdem0397t81p::LUTS == None`, so no `0x32` WriteLut is emitted.
     #[tokio::test]
     async fn fast_refresh_uses_fast_mode_byte() {

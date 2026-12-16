@@ -46,11 +46,26 @@ async fn full_refresh_pipeline_matches_golden_tail() {
         .position(|e| *e == cmd(0x24))
         .expect("0x24 WriteRamBW must be emitted");
     match &got[idx24 + 1] {
-        Event::Data(d) => assert_eq!(
-            d.len(),
-            48_000,
-            "WriteRamBW flush must be exactly 48,000 bytes"
-        ),
+        Event::Data(d) => {
+            assert_eq!(
+                d.len(),
+                48_000,
+                "WriteRamBW flush must be exactly 48,000 bytes"
+            );
+
+            // End-to-end pixel-value proof: the scene's top-left 8 pixels
+            // (x=0..7, y=0) are drawn with `Gray4::BLACK` *through the
+            // adapter*. `Gray4Adapter` thresholds luma 0 < 8 -> `BinaryColor::On`,
+            // and the driver packs 1bpp MSB-first with On (black) -> bit 0,
+            // Off (white) -> bit 1. So byte 0 of the flushed framebuffer must
+            // be 0x00 — proving `Gray4::BLACK` survives the full
+            // UI -> adapter -> driver -> SPI path as a black byte on the
+            // wire, not just a length/window match.
+            assert_eq!(
+                d[0], 0x00,
+                "top-left byte must be 0x00 (8 black pixels from Gray4::BLACK)"
+            );
+        }
         other => panic!("expected Data event after cmd(0x24), got {other:?}"),
     }
 
