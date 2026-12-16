@@ -370,6 +370,9 @@ fn tick_until_rendered(
 /// partial refresh, and the next one after that must force a full refresh --
 /// clearing the ghosting budget for the next cycle -- all observed through
 /// `SimDisplay`'s own counters rather than `RefreshDecider`'s internal state.
+#[ignore = "slow (~146s): drives the real decode path ~2000 pumps to reach N=10 \
+partials-then-full. The full-every-N policy is proven fast by dap_core::display::refresh \
+unit tests + the cheap wiring tests in this file; run on demand with `cargo test -- --ignored`."]
 #[test]
 fn full_refresh_forced_after_max_partials() {
     on_worker(full_refresh_forced_after_max_partials_scenario);
