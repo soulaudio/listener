@@ -25,9 +25,17 @@ embedded-io-adapters = { version = "0.6", features = ["std"] }
 # already pins (crates/eink/eink-testing/Cargo.toml) for consistency.
 image = { version = "0.25", features = ["png"] }
 
-# The shared no_std bring-up pattern (the `eink_preview` bin renders it to a PNG at
-# the dev panel's 280x480, in sync with what board-h7a3 draws on the panel).
+# The shared no_std bring-up pattern (the `eink_preview` bin renders it at the dev
+# panel's 280x480, in sync with what board-h7a3 draws on the panel).
 eink-content = { path = "../eink-content" }
+
+# Live preview window for `eink_preview --window` (pure-Rust, no SDL/native dep on
+# Windows). Optional so default/CI builds don't pull a GUI stack.
+minifb = { version = "0.27", optional = true }
+
+[features]
+# `cargo xtask preview --window` builds this to open a live GUI window.
+window = ["dep:minifb"]
 
 [dev-dependencies]
 # `tests/firmware_step.rs` drives `dap_core::stub`'s no_std placeholder port

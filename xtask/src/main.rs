@@ -60,12 +60,14 @@ enum Commands {
         /// Path to the commit-message file (lefthook passes this as `{1}`).
         path: String,
     },
-    /// Render the shared e-ink content (`eink_content`) to a PNG via dap-sim's
-    /// `eink_preview` bin — a local UI preview in sync with what `board-h7a3`
-    /// draws on the panel. Optional output path (relative to `dap/`).
+    /// Local e-ink preview via dap-sim's `eink_preview` bin — in sync with what
+    /// `board-h7a3` draws on the panel. `--window` opens a live GUI window; else
+    /// writes the four orientation PNGs under `dap/target/`.
     Preview {
-        /// Output PNG path, relative to `dap/` (default `target/eink_preview.png`).
-        out: Option<String>,
+        /// Forwarded to the preview bin: `--window` for a live window, and/or an
+        /// output PNG base path (relative to `dap/`, default `target/eink_preview.png`).
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
     },
 }
 
@@ -78,6 +80,6 @@ fn main() -> Result<()> {
         Commands::Precommit => gate::precommit(),
         Commands::Verify => gate::verify(),
         Commands::CheckCommitMsg { path } => commit_msg::check(&path),
-        Commands::Preview { out } => preview::run(out),
+        Commands::Preview { args } => preview::run(args),
     }
 }
