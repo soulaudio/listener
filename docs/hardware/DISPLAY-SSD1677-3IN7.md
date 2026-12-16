@@ -137,6 +137,12 @@ prev-frame buffer in `0x26`; (5) geometry from the profile (280×480 vs 800×480
 fast partial refresh. `epd-waveshare::epd3in7` (BANNED, ADR 0009) + GxEPD2's
 `GxEPD2_370_TC1` are command-sequence/LUT references only.
 
+**Update (2026-12-16):** that work-list is now implemented — the driver was renamed
+`epd-ssd167x`, genericized over a `Panel` trait, given windowed partial + dual-plane
++ a `Gray4Adapter`, and its command bytes corrected to the datasheet (X-window pixel
+units, deep-sleep `0x03`, partial `0xCF`, …). The full per-command datasheet↔Waveshare↔driver
+correlation + the on-hardware validation checklist: see **`DISPLAY-SSD1677-DRIVER-CORRELATION.md`**.
+
 ## Sources
 - Waveshare 3.7″ e‑Paper HAT product page + wiki manual + spec PDF + schematic PDF
   (`waveshare.com/3.7inch-e-paper-hat.htm`, `/wiki/3.7inch_e-Paper_HAT_Manual`,
