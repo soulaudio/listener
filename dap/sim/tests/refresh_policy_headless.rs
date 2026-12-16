@@ -14,6 +14,8 @@
 
 use std::path::{Path, PathBuf};
 
+use embedded_graphics::prelude::*;
+
 use dap_core::app::{App, AppConfig};
 use dap_core::display::refresh::{
     RefreshAction, MAX_PARTIALS_BEFORE_FULL, MIN_PARTIAL_INTERVAL_MS,
@@ -247,4 +249,255 @@ fn minor_change_scenario() {
     );
     assert_eq!(app.display().full_refresh_count(), 1);
     assert_eq!(app.display().partial_refresh_count(), 1);
+}
+
+// --- the ghosting bound, end to end -------------------------------------
+//
+// `display::refresh`'s own unit tests
+// (`ghosting_stays_bounded_and_a_full_refresh_clears_it`,
+// `a_minor_change_never_triggers_a_full_refresh`) already prove
+// `MAX_PARTIALS_BEFORE_FULL` against `RefreshDecider` in isolation. The two
+// tests below prove the same property through the real `App` wiring: that
+// `App::render` actually threads `MAX_PARTIALS_BEFORE_FULL` consecutive
+// minor changes into `SimDisplay::partial_refresh` calls, and the next one
+// into a real `full_refresh`.
+//
+// That needs `MAX_PARTIALS_BEFORE_FULL` (10) consecutive whole-second
+// elapsed-time changes with no track boundary in between (a track change is
+// a **content** change, which would fully refresh immediately and reset the
+// accumulator -- not the minor-change chain under test). Every fixture under
+// `soul-audio-core/testdata` is 2-4 s long, nowhere near enough. Rather than
+// add a new checked-in multi-minute fixture, this synthesizes one.
+
+/// A minimal, valid mono 16-bit PCM WAV -- all silence, long enough that
+/// `MAX_PARTIALS_BEFORE_FULL + 1` consecutive whole-second elapsed-time
+/// changes can be observed without ever reaching the track's end -- written
+/// to a fresh temp file (real decode needs a real file; `SimStorage` only
+/// opens paths) and returned as a path `SimStorage` can open.
+fn long_silence_wav_path() -> PathBuf {
+    const SAMPLE_RATE: u32 = 8_000;
+    /// Generous relative to what the scenario below actually consumes (a
+    /// couple of real seconds per minor change, times 11 changes) -- the
+    /// margin matters more than the file size for a temp fixture.
+    const SECONDS: u32 = 600;
+
+    let channels: u16 = 1;
+    let bits: u16 = 16;
+    let block_align = channels * (bits / 8);
+    let frames = SAMPLE_RATE * SECONDS;
+    let data_size = frames * u32::from(block_align);
+
+    let mut bytes = Vec::with_capacity(44 + data_size as usize);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data_size).to_le_bytes());
+    bytes.extend_from_slice(b"WAVE");
+    bytes.extend_from_slice(b"fmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    bytes.extend_from_slice(&channels.to_le_bytes());
+    bytes.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
+    let byte_rate = SAMPLE_RATE * u32::from(block_align);
+    bytes.extend_from_slice(&byte_rate.to_le_bytes());
+    bytes.extend_from_slice(&block_align.to_le_bytes());
+    bytes.extend_from_slice(&bits.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data_size.to_le_bytes());
+    bytes.resize(bytes.len() + data_size as usize, 0);
+
+    let path = std::env::temp_dir().join(format!(
+        "refresh_policy_headless_long_silence_{}_{:?}.wav",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    std::fs::write(&path, &bytes).expect("write synthetic long-silence WAV fixture");
+    path
+}
+
+/// Build an `App` over one long synthetic silent track at `path` (see
+/// [`long_silence_wav_path`]) -- for the ghosting-bound scenario below, which
+/// needs many consecutive minor changes with no track boundary.
+fn app_with_long_track(controls: SimControls, path: &Path) -> Dap {
+    let mut app: Dap = App::new(
+        SimSink::new(),
+        SimStorage::new([path]),
+        SimBattery::new([BatteryKeyframe::new(0, 823, 2_500, false)]),
+        controls,
+        SimDisplay::new(),
+        AppConfig::default(),
+        sac_scratch,
+    );
+    app.set_queue(1, 0);
+    app
+}
+
+/// Spacing between consecutive `render` calls below -- past
+/// `MIN_PARTIAL_INTERVAL_MS` so every minor change the throttle allows is
+/// actually attempted rather than skipped for arriving too soon.
+const RENDER_GAP_MS: u64 = MIN_PARTIAL_INTERVAL_MS * 2;
+
+/// Tick `app` forward (on a monotonic `clock_ms`, separate from the
+/// `render_at` timestamp handed to `render`) until a render at `render_at`
+/// reports something other than [`RefreshAction::None`], or the budget runs
+/// out. Asserts the track never changes underneath this loop -- that would
+/// be a content change, not the minor-change chain under test.
+fn tick_until_rendered(
+    app: &mut Dap,
+    clock_ms: &mut u64,
+    render_at: u64,
+    baseline_track: Option<usize>,
+) -> RefreshAction {
+    let mut action = RefreshAction::None;
+    for _ in 0..5_000u32 {
+        *clock_ms += 1;
+        app.tick(*clock_ms);
+        assert_eq!(
+            app.player().current(),
+            baseline_track,
+            "the track must not change during this scenario -- that would be a \
+             content change, not the minor-change chain under test (synthetic \
+             fixture too short?)"
+        );
+        action = app.render(render_at).expect("render must succeed");
+        if action != RefreshAction::None {
+            break;
+        }
+    }
+    action
+}
+
+/// **The roster's ghosting-bound property, proven end to end**: exactly
+/// `MAX_PARTIALS_BEFORE_FULL` consecutive minor changes must each commit as a
+/// partial refresh, and the next one after that must force a full refresh --
+/// clearing the ghosting budget for the next cycle -- all observed through
+/// `SimDisplay`'s own counters rather than `RefreshDecider`'s internal state.
+#[test]
+fn full_refresh_forced_after_max_partials() {
+    on_worker(full_refresh_forced_after_max_partials_scenario);
+}
+
+fn full_refresh_forced_after_max_partials_scenario() {
+    let wav_path = long_silence_wav_path();
+    let mut app = app_with_long_track(SimControls::new([(0, InputEvent::Press)]), &wav_path);
+
+    let mut clock_ms = 0u64;
+    for _ in 0..60u64 {
+        clock_ms += 1;
+        app.tick(clock_ms);
+    }
+    let baseline_track = app.player().current();
+    assert!(
+        baseline_track.is_some(),
+        "the scripted Press must have started playback"
+    );
+
+    // Baseline: the first-ever render is always full -- there is no prior
+    // image to partially update.
+    assert_eq!(
+        app.render(0).expect("render must succeed"),
+        RefreshAction::Full,
+        "the first frame must be committed fully"
+    );
+    assert_eq!(app.display().full_refresh_count(), 1);
+    assert_eq!(app.display().partial_refresh_count(), 0);
+
+    let mut render_at = 0u64;
+    for n in 1..=MAX_PARTIALS_BEFORE_FULL {
+        render_at += RENDER_GAP_MS;
+        let action = tick_until_rendered(&mut app, &mut clock_ms, render_at, baseline_track);
+        assert!(
+            matches!(action, RefreshAction::Partial(_)),
+            "minor change #{n} must commit as a partial refresh, got {action:?}"
+        );
+        assert_eq!(
+            app.display().full_refresh_count(),
+            1,
+            "minor change #{n} must not have cost a full-panel flash"
+        );
+        assert_eq!(app.display().partial_refresh_count(), n);
+    }
+
+    // The (N+1)th minor change: the ghosting budget (`MAX_PARTIALS_BEFORE_FULL`)
+    // is spent, so this one must force a full refresh -- and the partial
+    // counter must stay exactly where it was, since this refresh was full.
+    render_at += RENDER_GAP_MS;
+    let action = tick_until_rendered(&mut app, &mut clock_ms, render_at, baseline_track);
+    assert_eq!(
+        action,
+        RefreshAction::Full,
+        "the {}th minor change must force a full refresh once the ghosting budget \
+         is spent, got {action:?}",
+        MAX_PARTIALS_BEFORE_FULL + 1
+    );
+    assert_eq!(app.display().full_refresh_count(), 2);
+    assert_eq!(
+        app.display().partial_refresh_count(),
+        MAX_PARTIALS_BEFORE_FULL,
+        "the partial count must not move -- this refresh was full, not partial"
+    );
+
+    // Best-effort cleanup of the synthetic fixture -- drop `app` first so its
+    // open file handle (if any) is released before the removal, matching
+    // `dap-sim`'s own `save_png_round_trips_black_and_white` test's convention.
+    drop(app);
+    let _ = std::fs::remove_file(&wav_path);
+}
+
+/// The dirty rectangle a [`RefreshAction::Partial`] carries must be exactly
+/// what reaches [`dap_sim::SimDisplay::partial_refresh`] -- the thing a real
+/// driver would actually push to the panel -- and it must lie within the
+/// panel's own bounds (a partial-refresh request outside the panel is
+/// nonsensical for any driver to act on).
+#[test]
+fn dirty_rect_maps_to_partial_area() {
+    on_worker(dirty_rect_maps_to_partial_area_scenario);
+}
+
+fn dirty_rect_maps_to_partial_area_scenario() {
+    let mut app = app_with(SimControls::new([(0, InputEvent::Press)]));
+
+    let mut clock_ms = 0u64;
+    for _ in 0..60u64 {
+        clock_ms += 1;
+        app.tick(clock_ms);
+    }
+    let baseline_track = app.player().current();
+    assert!(
+        baseline_track.is_some(),
+        "the scripted Press must have started playback"
+    );
+
+    assert_eq!(
+        app.render(0).expect("render must succeed"),
+        RefreshAction::Full,
+        "the first frame must be committed fully"
+    );
+
+    let action = tick_until_rendered(
+        &mut app,
+        &mut clock_ms,
+        MIN_PARTIAL_INTERVAL_MS * 2,
+        baseline_track,
+    );
+    let RefreshAction::Partial(area) = action else {
+        panic!("the elapsed readout advancing must commit as a partial refresh, got {action:?}");
+    };
+
+    assert_eq!(
+        app.display().last_partial_refresh_area(),
+        Some(area),
+        "the area RefreshAction::Partial carries must be exactly what SimDisplay \
+         recorded"
+    );
+    assert!(
+        area.size.width > 0 && area.size.height > 0,
+        "the partial-refresh area must be non-empty, got {area:?}"
+    );
+
+    let panel = app.display().bounding_box();
+    assert_eq!(
+        area.intersection(&panel),
+        area,
+        "the partial-refresh area {area:?} must lie entirely within the panel \
+         bounds {panel:?}"
+    );
 }
