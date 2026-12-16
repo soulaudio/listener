@@ -100,6 +100,43 @@ would require (both are mode 0, so sharing is *possible* — not chosen).
   `epd3in7` crate is a *reference* for the init/command sequence only.
 - **Deep‑sleep when idle** must be wired into the display slice (§5 power safety).
 
+## 8. Refresh performance + the driver gap (researched 2026-12-16)
+"FPS" is the wrong model — the pigment migrates through fluid, so the **waveform
+time dominates** and SPI transfer (~7 ms/frame at 20 MHz on the H7) is never the
+bottleneck. The SSD1677 bypasses OTP on this HAT; the Waveshare 3.7″ reference
+loads four 105-byte LUTs over command **`0x32`** (GC/DU/A2 families):
+
+| Mode | LUT | Time | Colour |
+|---|---|---|---|
+| Full refresh | `lut_4Gray_GC` | **~3 s** (Waveshare spec) | 4-gray |
+| Full / "fast" mono | `lut_1Gray_DU` | ~1.5–2 s | B/W |
+| **Partial** | `lut_1Gray_A2` (8 frames) | **~0.3–0.6 s** | B/W, 8-px-X-aligned region |
+
+- **Fast + partial are MONO-ONLY.** 4-gray is locked to the ~3 s full refresh.
+  Dynamic UI (progress bar, scrolling list) must be 1-bit B/W; 4-gray is for
+  static full-screen art.
+- Sustained partial ≈ **2–3 Hz**; hard ceiling ~5 Hz small region before ghosting.
+  **Never** animated/30-fps — physically impossible on electrophoretic e-paper.
+- Partial window commands: `0x44/0x45` (RAM X/Y range) + `0x4E/0x4F` (counters);
+  min region = 8-px-wide (1 byte) × 1 line.
+- **Full refresh every ~5 partials** to clear ghosting (Waveshare: otherwise
+  "cannot be repaired"), on top of the §5 deep-sleep + ≥24 h full-refresh rules.
+
+**Driver verdict: EXTEND the in-repo `eink-ssd1677`** (not use-as-is, not fresh).
+As-is it's **hardcoded to the production panel (800×480 mono)**, is mono/
+full-screen/OTP-only, and its "partial" repaints the whole frame — so it neither
+fits the dev panel nor satisfies the `dap_core::display` port, which is already
+written for region-partial `Gray4` (`Display: DrawTarget<Gray4> + EinkRefresh{
+full_refresh, partial_refresh(Rectangle)}`, with `RefreshDecider` enforcing the
+ghosting budget and `DirtyTracker` yielding dirty rects). Extend work-list:
+(1) windowed partial via `0x44/0x45/0x4E/0x4F` honouring `partial_refresh(Rectangle)`;
+(2) A2/DU fast+partial LUTs via `0x32` (make `RefreshMode::Fast` real); (3) `Gray4`
+dual-plane (`0x24`/`0x26`) or an interim Gray4→1bpp quantizer; (4) differential
+prev-frame buffer in `0x26`; (5) geometry from the profile (280×480 vs 800×480);
+(6) the `board-h7a3` adapter into the port. Items 1/2/6 are the minimum for usable
+fast partial refresh. `epd-waveshare::epd3in7` (BANNED, ADR 0009) + GxEPD2's
+`GxEPD2_370_TC1` are command-sequence/LUT references only.
+
 ## Sources
 - Waveshare 3.7″ e‑Paper HAT product page + wiki manual + spec PDF + schematic PDF
   (`waveshare.com/3.7inch-e-paper-hat.htm`, `/wiki/3.7inch_e-Paper_HAT_Manual`,
