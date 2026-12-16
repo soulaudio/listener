@@ -1,11 +1,11 @@
 # `eink-bench` — agentic-first e-ink measurement + benchmark framework — Design
 
-**Status:** approved 2026-12-16 (brainstorming). First sub-project of the S+ e-ink
+**Status:** approved 2026-12-16 (brainstorming). First sub-project of the E-ink
 display subsystem (GitHub milestone #4, epic #112, this issue #106). Next:
 implementation plan (writing-plans).
 
 **Goal:** Build — and *validate hard* — the measurement/benchmark framework the whole
-S+ e-ink effort iterates on. It must be **agentic-first**: one command, structured
+e-ink effort iterates on. It must be **agentic-first**: one command, structured
 machine-parseable output, and numbers trustworthy enough that every later change
 (custom LUTs, window sizing, SPI clock) is a measured decision, not a guess. We build
 this **before** the refresh engine so the engine is developed against real data.
