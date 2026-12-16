@@ -15,6 +15,8 @@ embedded-hal-async = "1.0"
 embedded-graphics = "0.8.1"
 # Optional: defmt::Format derives on the public types (for defmt logging on target).
 defmt = { version = "1", optional = true }
+# Panel::SPEC anti-drift link to the hardware spec descriptor (no_std-compatible).
+eink-specs = { workspace = true }
 
 [dev-dependencies]
 # `#[tokio::test]` drives the async init/refresh/BUSY-polling tests on the host.

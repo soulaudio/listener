@@ -16,12 +16,14 @@
 #![forbid(unsafe_code)]
 
 pub mod driver;
+pub mod panel;
 pub mod traits;
 
 pub use driver::{
     Command, DisplayError, Ssd1677, BYTES_PER_ROW, FRAMEBUFFER_SIZE_1BPP, UPDATE_FULL,
     UPDATE_FULL_FAST, UPDATE_PARTIAL, UPDATE_POWER_OFF, UPDATE_POWER_ON,
 };
+pub use panel::{mono_len, Blank, ColorMode, Gdem0397t81p, Panel, PanelLuts};
 pub use traits::{DisplayDriver, DisplayInfo, EinkDisplay, RefreshMode};
 
 /// Display width in pixels (GDEM0397T81P).

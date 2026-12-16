@@ -1,0 +1,134 @@
+//! Panel descriptors — compile-time configuration for the SSD1677/SSD2677 driver.
+//!
+//! Each supported panel is a zero-sized type implementing [`Panel`], carrying its
+//! geometry, scan direction, and waveform source as associated consts plus an
+//! associated framebuffer type sized exactly for the panel. The driver
+//! [`Ssd167x`](crate::Ssd167x) is generic over `P: Panel`.
+
+/// 1bpp framebuffer byte count for a `w × h` panel, rows padded to whole bytes.
+#[must_use]
+pub const fn mono_len(w: u32, h: u32) -> usize {
+    (w as usize).div_ceil(8) * (h as usize)
+}
+
+/// Build a "blank" (all-white, `0xFF`) fixed-size buffer. Safe const-generic blanket
+/// impl over byte arrays — no `generic_const_exprs`, no unsafe.
+pub trait Blank {
+    /// All-white buffer (SSD1677 B/W RAM: `1` = white).
+    fn blank() -> Self;
+}
+impl<const N: usize> Blank for [u8; N] {
+    fn blank() -> Self {
+        [0xFF; N]
+    }
+}
+
+/// Color capability a panel's waveforms drive. v1 uses `Mono`; `Gray4` is reserved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColorMode {
+    /// 1bpp black/white.
+    Mono,
+    /// 2bpp 4-level gray (reserved — not implemented in v1).
+    Gray4,
+}
+
+/// The three MCU-loaded waveform tables for panels that drive LUTs via command `0x32`.
+#[derive(Debug, Clone, Copy)]
+pub struct PanelLuts {
+    /// Full / grayscale-clear (GC) waveform.
+    pub full: &'static [u8],
+    /// Fast mono (DU) waveform.
+    pub fast: &'static [u8],
+    /// Partial mono (A2) waveform.
+    pub partial: &'static [u8],
+}
+
+/// Compile-time description of an e-paper panel for the SSD1677/SSD2677 driver.
+pub trait Panel {
+    /// Visible width in pixels.
+    const WIDTH: u32;
+    /// Visible height in pixels.
+    const HEIGHT: u32;
+    /// Color capability (v1 drives `Mono` only).
+    const COLOR_MODE: ColorMode;
+    /// `true` when gates scan bottom-to-top, so `y_ram = HEIGHT-1-y` (GDEM0397T81P).
+    const GATE_SCAN_REVERSED: bool;
+    /// RAM-window X origin in bytes (0 unless the visible area is offset in RAM).
+    const X_OFFSET: u8;
+    /// Data-entry mode byte (command `0x11`). `0x01` = X+, Y− (matches reversed scan).
+    const DATA_ENTRY_MODE: u8;
+    /// `None` ⇒ controller OTP waveforms via mode-bytes; `Some` ⇒ MCU LUTs via `0x32`.
+    const LUTS: Option<PanelLuts>;
+    /// DisplayUpdateCtrl2 mode-byte for full refresh (OTP path).
+    const OTP_FULL: u8;
+    /// DisplayUpdateCtrl2 mode-byte for fast refresh (OTP path).
+    const OTP_FAST: u8;
+    /// DisplayUpdateCtrl2 mode-byte for partial refresh (OTP path).
+    const OTP_PARTIAL: u8;
+    /// Matching `eink-specs` descriptor, so hardware + sim/refresh descriptors can't drift.
+    const SPEC: &'static eink_specs::DisplaySpec;
+    /// Framebuffer sized exactly for this panel at 1bpp (`[u8; mono_len(W, H)]`).
+    type Buffer: AsMut<[u8]> + AsRef<[u8]> + Blank;
+}
+
+/// Good Display GDEM0397T81P — 800×480 mono, SSD1677, OTP waveforms (production).
+///
+/// A behavior-preserving description of the original hardcoded driver.
+pub struct Gdem0397t81p;
+impl Panel for Gdem0397t81p {
+    const WIDTH: u32 = 800;
+    const HEIGHT: u32 = 480;
+    const COLOR_MODE: ColorMode = ColorMode::Mono;
+    const GATE_SCAN_REVERSED: bool = true;
+    const X_OFFSET: u8 = 0;
+    const DATA_ENTRY_MODE: u8 = 0x01;
+    const LUTS: Option<PanelLuts> = None;
+    const OTP_FULL: u8 = 0xF7;
+    const OTP_FAST: u8 = 0xC7;
+    const OTP_PARTIAL: u8 = 0xFC;
+    const SPEC: &'static eink_specs::DisplaySpec = &eink_specs::displays::GDEM0397T81P;
+    type Buffer = [u8; 48_000];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mono_len_rounds_rows_to_whole_bytes() {
+        assert_eq!(mono_len(800, 480), 48_000); // 100 bytes/row
+        assert_eq!(mono_len(280, 480), 16_800); // 35 bytes/row (280/8 exact)
+        assert_eq!(mono_len(250, 122), 32 * 122); // 250 -> 32 bytes/row (rounds up)
+    }
+
+    #[test]
+    fn blank_fills_white() {
+        let b: [u8; 4] = Blank::blank();
+        assert_eq!(b, [0xFF; 4]);
+    }
+
+    #[test]
+    // GATE_SCAN_REVERSED is a plain `bool` assoc const; this intentionally pins
+    // its compile-time value for GDEM0397T81P (clippy sees it as "constant").
+    #[allow(clippy::assertions_on_constants)]
+    fn gdem_panel_matches_production_geometry() {
+        assert_eq!(Gdem0397t81p::WIDTH, 800);
+        assert_eq!(Gdem0397t81p::HEIGHT, 480);
+        assert_eq!(Gdem0397t81p::COLOR_MODE, ColorMode::Mono);
+        assert!(Gdem0397t81p::GATE_SCAN_REVERSED);
+        assert_eq!(Gdem0397t81p::DATA_ENTRY_MODE, 0x01);
+        assert!(Gdem0397t81p::LUTS.is_none());
+        assert_eq!(Gdem0397t81p::OTP_FULL, 0xF7);
+        assert_eq!(Gdem0397t81p::OTP_PARTIAL, 0xFC);
+        assert_eq!(
+            core::mem::size_of::<<Gdem0397t81p as Panel>::Buffer>(),
+            48_000
+        );
+    }
+
+    #[test]
+    fn gdem_panel_does_not_drift_from_eink_specs() {
+        assert_eq!(Gdem0397t81p::WIDTH, Gdem0397t81p::SPEC.width);
+        assert_eq!(Gdem0397t81p::HEIGHT, Gdem0397t81p::SPEC.height);
+    }
+}

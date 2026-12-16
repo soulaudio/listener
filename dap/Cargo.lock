@@ -1044,6 +1044,7 @@ name = "epd-ssd167x"
 version = "0.1.0"
 dependencies = [
  "defmt",
+ "eink-specs",
  "embedded-graphics",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
