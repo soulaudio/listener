@@ -150,6 +150,77 @@ impl UsbIdentity {
     }
 }
 
+/// 8.3-safe FAT root filename for the identity file (desktop-readable over MSC).
+pub const DEVICE_JSON_PATH: &str = "DEVICE.JSON";
+/// device.json schema version; bump on any field-shape change.
+pub const DEVICE_FILE_SCHEMA: u32 = 1;
+/// Guaranteed on-card budget for device identity files (device.json + headroom
+/// for a future VERSION file). The generated JSON must fit well inside this.
+pub const DEVICE_FILE_RESERVE_BYTES: u32 = 4096;
+
+/// A generator failure. Only one case today: the output buffer is too small.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentityError {
+    Capacity,
+}
+
+/// Render an `Option<&str>` as a JSON string, or `null` when absent.
+struct JsonOpt<'a>(Option<&'a str>);
+impl core::fmt::Display for JsonOpt<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self.0 {
+            Some(s) => write!(f, "\"{s}\""),
+            None => f.write_str("null"),
+        }
+    }
+}
+
+/// Generate `device.json` into `out` (hand-rolled; no serde/alloc). Deterministic
+/// field order so the bytes are golden-testable. Returns `Err(Capacity)` rather
+/// than truncating if `out` is too small. `git_*`/`build_timestamp` emit `null`
+/// when absent (valid JSON either way).
+///
+/// `product`/`manufacturer` are controlled constants with no JSON-special chars,
+/// so no escaping is needed; add escaping here if a future field could contain
+/// `"` or `\`.
+pub fn device_json<const N: usize>(
+    id: &UsbIdentity,
+    ver: &FirmwareVersion,
+    out: &mut heapless::String<N>,
+) -> Result<(), IdentityError> {
+    use core::fmt::Write;
+    write!(
+        out,
+        "{{\"schema\":{schema},\
+          \"product\":\"{product}\",\
+          \"manufacturer\":\"{manufacturer}\",\
+          \"firmware\":\"{semver}\",\
+          \"git_sha\":{git_sha},\
+          \"git_dirty\":{git_dirty},\
+          \"git_describe\":{git_describe},\
+          \"build_timestamp\":{build_timestamp},\
+          \"vid\":\"0x{vid:04X}\",\
+          \"pid\":\"0x{pid:04X}\",\
+          \"bcd_usb\":\"0x{bcd_usb:04X}\",\
+          \"bcd_device\":\"0x{bcd_device:04X}\",\
+          \"serial\":\"{serial}\"}}",
+        schema = DEVICE_FILE_SCHEMA,
+        product = id.product,
+        manufacturer = id.manufacturer,
+        semver = ver.semver,
+        git_sha = JsonOpt(ver.git_sha),
+        git_dirty = ver.git_dirty,
+        git_describe = JsonOpt(ver.git_describe),
+        build_timestamp = JsonOpt(ver.build_timestamp),
+        vid = id.vid,
+        pid = id.pid,
+        bcd_usb = id.bcd_usb,
+        bcd_device = id.bcd_device,
+        serial = id.serial.as_str(),
+    )
+    .map_err(|_| IdentityError::Capacity)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,5 +290,58 @@ mod tests {
                 panic!("PID 0x0001 is the pid.codes Test PID; it must read as Prototype")
             }
         }
+    }
+
+    fn fixture() -> (UsbIdentity, FirmwareVersion) {
+        let id = UsbIdentity::new(
+            bcd_device_from_semver(0, 1),
+            serial_from_uid(&[
+                0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0x00, 0x11, 0x22, 0x33,
+            ]),
+        );
+        let ver = FirmwareVersion {
+            semver: "0.1.0",
+            git_sha: Some("9f3a2c1"),
+            git_dirty: false,
+            git_describe: Some("v0.1.0-0-g9f3a2c1"),
+            build_timestamp: Some("2026-12-17T00:00:00.000000000Z"),
+        };
+        (id, ver)
+    }
+
+    #[test]
+    fn device_json_has_the_identity_and_version_fields() {
+        let (id, ver) = fixture();
+        let mut s = heapless::String::<512>::new();
+        device_json(&id, &ver, &mut s).unwrap();
+        let j = s.as_str();
+        assert!(j.contains("\"schema\":1"));
+        assert!(j.contains("\"product\":\"Soul Audio Listener\""));
+        assert!(j.contains("\"firmware\":\"0.1.0\""));
+        assert!(j.contains("\"git_sha\":\"9f3a2c1\""));
+        assert!(j.contains("\"vid\":\"0x1209\""));
+        assert!(j.contains("\"pid\":\"0x0001\""));
+        assert!(j.contains("\"serial\":\"0123456789ABCDEF00112233\""));
+        assert!(j.contains("\"bcd_device\":\"0x0001\""));
+    }
+
+    #[test]
+    fn device_json_fits_the_reserve_with_margin() {
+        let (id, ver) = fixture();
+        let mut s = heapless::String::<512>::new();
+        device_json(&id, &ver, &mut s).unwrap();
+        assert!(
+            (s.len() as u32) < DEVICE_FILE_RESERVE_BYTES / 2,
+            "device.json ({} B) should sit well inside the {} B reserve",
+            s.len(),
+            DEVICE_FILE_RESERVE_BYTES
+        );
+    }
+
+    #[test]
+    fn device_json_errors_rather_than_truncates_when_too_small() {
+        let (id, ver) = fixture();
+        let mut s = heapless::String::<16>::new();
+        assert_eq!(device_json(&id, &ver, &mut s), Err(IdentityError::Capacity));
     }
 }
