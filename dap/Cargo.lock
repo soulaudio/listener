@@ -227,11 +227,11 @@ dependencies = [
  "dap-hw-spec",
  "defmt",
  "defmt-rtt",
+ "eink-content",
  "embassy-embedded-hal",
  "embassy-executor",
  "embassy-stm32",
  "embassy-time",
- "embedded-graphics",
  "embedded-hal 1.0.0",
  "embedded-hal-bus",
  "embedded-sdmmc",
@@ -548,6 +548,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "dap-core",
+ "eink-content",
  "embedded-graphics",
  "embedded-io 0.6.1",
  "embedded-io-adapters",
@@ -643,6 +644,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61"
 dependencies = [
  "litrs",
+]
+
+[[package]]
+name = "eink-content"
+version = "0.1.0"
+dependencies = [
+ "embedded-graphics",
 ]
 
 [[package]]

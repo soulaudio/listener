@@ -22,6 +22,7 @@ mod commit_msg;
 mod doctor;
 mod gate;
 mod hardware;
+mod preview;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -59,6 +60,13 @@ enum Commands {
         /// Path to the commit-message file (lefthook passes this as `{1}`).
         path: String,
     },
+    /// Render the shared e-ink content (`eink_content`) to a PNG via dap-sim's
+    /// `eink_preview` bin — a local UI preview in sync with what `board-h7a3`
+    /// draws on the panel. Optional output path (relative to `dap/`).
+    Preview {
+        /// Output PNG path, relative to `dap/` (default `target/eink_preview.png`).
+        out: Option<String>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -70,5 +78,6 @@ fn main() -> Result<()> {
         Commands::Precommit => gate::precommit(),
         Commands::Verify => gate::verify(),
         Commands::CheckCommitMsg { path } => commit_msg::check(&path),
+        Commands::Preview { out } => preview::run(out),
     }
 }
