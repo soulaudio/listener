@@ -20,8 +20,7 @@ pub mod panel;
 pub mod traits;
 
 pub use driver::{
-    Command, DisplayError, Ssd167x, UPDATE_FULL, UPDATE_FULL_FAST, UPDATE_PARTIAL,
-    UPDATE_POWER_OFF, UPDATE_POWER_ON,
+    Command, DisplayError, Ssd167x, UPDATE_FULL, UPDATE_PARTIAL, UPDATE_POWER_OFF, UPDATE_POWER_ON,
 };
 pub use panel::{
     mono_len, Blank, ColorMode, Gdem0397t81p, Panel, PanelLuts, Waveshare37, WS37_1GRAY,

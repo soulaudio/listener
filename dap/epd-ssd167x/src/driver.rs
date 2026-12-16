@@ -72,7 +72,7 @@ pub enum Command {
     SourceVoltage = 0x04,
     /// Booster soft-start — 5 data bytes.
     BoosterSoftStart = 0x0C,
-    /// Deep sleep — 1 data byte (0x01 = preserve RAM).
+    /// Deep sleep — 1 data byte.
     DeepSleep = 0x10,
     /// Data entry mode — 1 data byte.
     DataEntryMode = 0x11,
@@ -94,7 +94,7 @@ pub enum Command {
     WriteRamRed = 0x26,
     /// Write VCOM register — 1 data byte.
     WriteVcom = 0x2C,
-    /// Write LUT register — 112 data bytes.
+    /// Write LUT register — 105 data bytes (DS §7).
     WriteLut = 0x32,
     /// Border waveform control — 1 data byte.
     BorderWaveform = 0x3C,
@@ -111,7 +111,7 @@ pub enum Command {
     /// Set RAM Y address counter — 2 data bytes.
     SetRamYCounter = 0x4F,
     /// NOP.
-    Nop = 0xFF,
+    Nop = 0x7F,
 }
 
 // ---------------------------------------------------------------------------
@@ -120,10 +120,9 @@ pub enum Command {
 
 /// Full refresh using OTP waveform (clock + analog + temp + LUT + display).
 pub const UPDATE_FULL: u8 = 0xF7;
-/// Full refresh fast path.
-pub const UPDATE_FULL_FAST: u8 = 0xD7;
-/// Partial refresh.
-pub const UPDATE_PARTIAL: u8 = 0xFC;
+/// Partial refresh. Unused by the driver (which drives `P::OTP_PARTIAL` per-panel);
+/// kept in sync with it (see [`crate::panel::Panel::OTP_PARTIAL`]) since it's re-exported.
+pub const UPDATE_PARTIAL: u8 = 0xCF;
 /// Power-off sequence.
 pub const UPDATE_POWER_OFF: u8 = 0x83;
 /// Power on only.
@@ -310,17 +309,22 @@ where
     // RAM window / counter helpers
     // -----------------------------------------------------------------------
 
-    /// Set the RAM X address range.
-    ///
-    /// `x_byte_start` and `x_byte_end` are byte offsets (pixel_x / 8).
+    /// Set the RAM X address range, in **pixel/source units** (SSD1677 10-bit field,
+    /// 0..=959). Waveshare's EPD_3in7 uses XEA = WIDTH-1 (pixels); the 10-bit range
+    /// and the working reference both confirm pixels, not bytes. hardware-validate at bring-up.
     async fn set_ram_x_range(
         &mut self,
-        x_byte_start: u8,
-        x_byte_end: u8,
+        x_start_px: u16,
+        x_end_px: u16,
     ) -> Result<(), DisplayError> {
         self.cmd_data(
             Command::SetRamXRange,
-            &[x_byte_start, 0x00, x_byte_end, 0x00],
+            &[
+                (x_start_px & 0xFF) as u8,
+                (x_start_px >> 8) as u8,
+                (x_end_px & 0xFF) as u8,
+                (x_end_px >> 8) as u8,
+            ],
         )
         .await
     }
@@ -343,10 +347,13 @@ where
         .await
     }
 
-    /// Set the RAM X address counter.
-    async fn set_ram_x_counter(&mut self, x_byte: u8) -> Result<(), DisplayError> {
-        self.cmd_data(Command::SetRamXCounter, &[x_byte, 0x00])
-            .await
+    /// Set the RAM X address counter, in pixel units.
+    async fn set_ram_x_counter(&mut self, x_px: u16) -> Result<(), DisplayError> {
+        self.cmd_data(
+            Command::SetRamXCounter,
+            &[(x_px & 0xFF) as u8, (x_px >> 8) as u8],
+        )
+        .await
     }
 
     /// Set the RAM Y address counter (already reversed).
@@ -361,22 +368,23 @@ where
     /// Configure full-screen RAM window and reset counters to top-left.
     ///
     /// With DATA_ENTRY_MODE 0x01 (X+, Y−):
-    /// - X range: byte 0 to byte 99 (pixels 0–799)
+    /// - X range: pixel 0 to pixel WIDTH-1 (799 for Gdem0397t81p)
     /// - Y range: RAM row 479 (logical y=0) down to RAM row 0 (logical y=479)
     /// - Counters: start at X=0, Y=479 (logical top-left)
     async fn set_full_window(&mut self) -> Result<(), DisplayError> {
-        let x_end_byte = (Self::bytes_per_row() as u8).saturating_sub(1); // 99
-                                                                          // Both inputs are compile-time constants within valid range; the
-                                                                          // `ok_or` guard satisfies the bounds-checked API without runtime cost.
+        #[allow(clippy::arithmetic_side_effects)]
+        let x_end_px = (P::WIDTH as u16) - 1; // 799 (Gdem) / 279 (Waveshare37)
+                                              // Both inputs are compile-time constants within valid range; the
+                                              // `ok_or` guard satisfies the bounds-checked API without runtime cost.
         let y_start_ram = Self::y_to_ram(0).ok_or(DisplayError::InvalidCoordinate)?; // 479 = 0x01DF
                                                                                      // P::HEIGHT as u16 - 1 = 479; P::HEIGHT = 480 >= 1, no underflow.
         #[allow(clippy::arithmetic_side_effects)]
         let y_end_ram =
             Self::y_to_ram(P::HEIGHT as u16 - 1).ok_or(DisplayError::InvalidCoordinate)?; // 0
 
-        self.set_ram_x_range(0x00, x_end_byte).await?;
+        self.set_ram_x_range(0, x_end_px).await?;
         self.set_ram_y_range_raw(y_start_ram, y_end_ram).await?;
-        self.set_ram_x_counter(0x00).await?;
+        self.set_ram_x_counter(0).await?;
         self.set_ram_y_counter_raw(y_start_ram).await
     }
 
@@ -446,13 +454,14 @@ where
             .await?;
 
         // 5. Driver output: P::HEIGHT - 1 gates (e.g. 480 gates = 0x01DF for
-        //    Gdem0397t81p), TB=1.
-        //    Gate = P::HEIGHT - 1 → low byte, high byte; GD=0,SM=0,TB=1 → 0x02
+        //    Gdem0397t81p).
+        //    Gate = P::HEIGHT - 1 → low byte, high byte;
+        //    GD=0,SM=0,TB=0 → 0x00 (TB=1 is Reserved per DS §8.1; Waveshare uses 0x00)
         #[allow(clippy::arithmetic_side_effects)]
         let gates = (P::HEIGHT as u16) - 1; // 479 for 480
         self.cmd_data(
             Command::DriverOutputControl,
-            &[(gates & 0xFF) as u8, (gates >> 8) as u8, 0x02],
+            &[(gates & 0xFF) as u8, (gates >> 8) as u8, 0x00],
         )
         .await?;
 
@@ -556,31 +565,24 @@ where
         if x_end > P::WIDTH || y_end > P::HEIGHT {
             return Err(DisplayError::InvalidCoordinate);
         }
-        // NOTE: `x_byte_start`/`x_byte_end` fold in `P::X_OFFSET` because they are used
-        // directly as the controller's RAM-window X address (set_ram_x_range /
-        // set_ram_x_counter below). `x_byte_start` is then ALSO passed to
-        // `write_region` as the framebuffer byte index. That dual use is only
-        // correct while `P::X_OFFSET == 0` (true for both current panels — see
-        // `panel.rs`). A future panel with a nonzero `X_OFFSET` (RAM-window origin
-        // != framebuffer origin) must split these into separate RAM-address and
-        // framebuffer-index values; no test currently exercises `X_OFFSET != 0`.
-        let x_byte_start = (xu / 8) as u8 + P::X_OFFSET;
-        let x_byte_end = ((x_end / 8) as u8).saturating_sub(1) + P::X_OFFSET;
+        // RAM-X in PIXELS (+ panel RAM-window pixel offset). Framebuffer index is in
+        // BYTES (x/8, no offset) — the two are now cleanly separate.
+        let x_ram_start = xu as u16 + P::X_OFFSET as u16;
+        #[allow(clippy::arithmetic_side_effects)]
+        let x_ram_end = (x_end - 1) as u16 + P::X_OFFSET as u16;
+        let x_fb_byte = (xu / 8) as usize;
         let y0 = Self::y_to_ram(yu as u16).ok_or(DisplayError::InvalidCoordinate)?;
         let y1 = Self::y_to_ram((y_end - 1) as u16).ok_or(DisplayError::InvalidCoordinate)?;
         let w_bytes = (w / 8) as usize;
 
         self.cmd_data(Command::DataEntryMode, &[P::DATA_ENTRY_MODE])
             .await?;
-        self.set_ram_x_range(x_byte_start, x_byte_end).await?;
+        self.set_ram_x_range(x_ram_start, x_ram_end).await?;
         self.set_ram_y_range_raw(y0, y1).await?;
-        self.set_ram_x_counter(x_byte_start).await?;
+        self.set_ram_x_counter(x_ram_start).await?;
         self.set_ram_y_counter_raw(y0).await?;
-
         self.send_command(Command::WriteRamBW).await?;
-        // NOTE: reusing `x_byte_start` (RAM address, includes `P::X_OFFSET`) as the
-        // framebuffer byte index here — see the NOTE above where it's computed.
-        self.write_region(x_byte_start as usize, yu as usize, w_bytes, h as usize)
+        self.write_region(x_fb_byte, yu as usize, w_bytes, h as usize)
             .await?;
 
         if let Some(luts) = P::LUTS {
@@ -592,10 +594,10 @@ where
         self.wait_busy().await?;
 
         // Dual-plane differential baseline: write the same region to the old plane (0x26).
-        self.set_ram_x_counter(x_byte_start).await?;
+        self.set_ram_x_counter(x_ram_start).await?;
         self.set_ram_y_counter_raw(y0).await?;
         self.send_command(Command::WriteRamRed).await?;
-        self.write_region(x_byte_start as usize, yu as usize, w_bytes, h as usize)
+        self.write_region(x_fb_byte, yu as usize, w_bytes, h as usize)
             .await?;
 
         self.partial_refresh_count = self.partial_refresh_count.saturating_add(1);
@@ -695,9 +697,9 @@ where
         Ok(())
     }
 
-    /// Enter deep sleep (preserves RAM, ~1 µA).
+    /// Enter deep sleep (RAM NOT retained per DS §11); re-init on wake.
     async fn sleep(&mut self) -> Result<(), Self::DriverError> {
-        self.cmd_data(Command::DeepSleep, &[0x01]).await?;
+        self.cmd_data(Command::DeepSleep, &[0x03]).await?;
         self.delay.delay_ms(100).await;
         Ok(())
     }
@@ -979,13 +981,14 @@ mod tests {
     // px_start/px_end and py_start/py_end are intentionally symmetric pixel-coordinate names.
     #[allow(clippy::similar_names)]
     fn test_set_window_coordinates() {
-        // Full-screen X byte range: 0..=99 (800/8-1=99)
-        let x_end_byte = (TestDriver::bytes_per_row() as u8).saturating_sub(1);
-        assert_eq!(x_end_byte, 99, "800/8 - 1 = 99");
+        // Full-screen X pixel range: 0..=799 (WIDTH-1, SSD1677 10-bit pixel field)
+        #[allow(clippy::arithmetic_side_effects)]
+        let x_end_px = (Gdem0397t81p::WIDTH as u16) - 1;
+        assert_eq!(x_end_px, 799, "800 - 1 = 799");
 
         // X range data: [x_start_L, x_start_H, x_end_L, x_end_H]
-        let x_range_full = [0x00u8, 0x00, x_end_byte, 0x00];
-        assert_eq!(x_range_full, [0x00, 0x00, 0x63, 0x00]);
+        let x_range_full = [0x00u8, 0x00, (x_end_px & 0xFF) as u8, (x_end_px >> 8) as u8];
+        assert_eq!(x_range_full, [0x00, 0x00, 0x1F, 0x03]);
 
         // Full-screen Y range (reversed):
         //   y_start_ram = 479 = 0x01DF  → [0xDF, 0x01]
@@ -1011,11 +1014,11 @@ mod tests {
         assert_eq!(y_start_ram_partial, 469);
         assert_eq!(y_end_ram_partial, 460);
 
-        // Partial region X: logical pixel x=8..=15 → byte 1..=1
+        // Partial region X: logical pixel x=8..=15 → RAM-X pixels 8..=15 (pixel units, no /8)
         let px_start = 8u16;
         let px_end = 15u16;
-        assert_eq!((px_start / 8) as u8, 1);
-        assert_eq!((px_end / 8) as u8, 1);
+        assert_eq!(px_start, 8);
+        assert_eq!(px_end, 15);
     }
 
     // -----------------------------------------------------------------------
@@ -1024,7 +1027,7 @@ mod tests {
 
     /// `test_deep_sleep_command` — verify that `sleep()` emits exactly:
     /// - DC low + SPI write [0x10]  (DeepSleep command)
-    /// - DC high + SPI write [0x01] (data: preserve RAM)
+    /// - DC high + SPI write [0x03] (data: deep sleep mode 2, RAM NOT retained)
     ///
     /// Each `spi.write()` via `SpiDevice` wraps in TransactionStart + Write + TransactionEnd.
     #[tokio::test]
@@ -1032,8 +1035,8 @@ mod tests {
         let spi_expectations: Vec<SpiTransaction<u8>> = [
             // DeepSleep cmd
             &spi_device_write(&[cmd_byte(Command::DeepSleep)]) as &[_],
-            // data: 0x01
-            &spi_device_write(&[0x01]),
+            // data: 0x03
+            &spi_device_write(&[0x03]),
         ]
         .iter()
         .flat_map(|s| s.iter().cloned())
@@ -1069,12 +1072,15 @@ mod tests {
     // -----------------------------------------------------------------------
 
     /// `test_partial_refresh_sequence` — verify correct DISPLAY_UPDATE_CTRL2
-    /// flag bytes: 0xFC for partial, 0xF7 for full.
+    /// flag bytes: 0xCF for partial (via `Panel::OTP_PARTIAL`), 0xF7 for full.
     #[test]
     fn test_refresh_flag_values() {
         assert_eq!(UPDATE_FULL, 0xF7, "full refresh flag must be 0xF7");
-        assert_eq!(UPDATE_PARTIAL, 0xFC, "partial refresh flag must be 0xFC");
-        assert_eq!(UPDATE_FULL_FAST, 0xD7, "fast refresh flag must be 0xD7");
+        assert_eq!(
+            Gdem0397t81p::OTP_PARTIAL,
+            0xCF,
+            "partial refresh flag must be 0xCF"
+        );
         assert_eq!(UPDATE_POWER_OFF, 0x83, "power off flag must be 0x83");
     }
 
@@ -1227,10 +1233,10 @@ mod tests {
     ///  2. SoftReset (0x12)        then 10 ms delay, then poll BUSY once
     ///  3. TempSensorControl (0x18), data=[0x80]
     ///  4. BoosterSoftStart  (0x0C), data=[0xAE,0xC7,0xC3,0xC0,0x80]
-    ///  5. DriverOutputControl (0x01), data=[0xDF,0x01,0x02]
+    ///  5. DriverOutputControl (0x01), data=[0xDF,0x01,0x00]
     ///  6. BorderWaveform (0x3C), data=[0x01]
     ///  7. DataEntryMode (0x11), data=[0x01]
-    ///  8. SetRamXRange (0x44), data=[0x00,0x00,0x63,0x00]
+    ///  8. SetRamXRange (0x44), data=[0x00,0x00,0x1F,0x03]
     ///  9. SetRamYRange (0x45), data=[0xDF,0x01,0x00,0x00]
     /// 10. SetRamXCounter (0x4E), data=[0x00,0x00]
     /// 11. SetRamYCounter (0x4F), data=[0xDF,0x01]
@@ -1251,7 +1257,7 @@ mod tests {
             &spi_device_write(&[0xAE, 0xC7, 0xC3, 0xC0, 0x80]),
             // 5. DriverOutputControl cmd + data
             &spi_device_write(&[cmd_byte(Command::DriverOutputControl)]),
-            &spi_device_write(&[0xDF, 0x01, 0x02]),
+            &spi_device_write(&[0xDF, 0x01, 0x00]),
             // 6. BorderWaveform cmd + data
             &spi_device_write(&[cmd_byte(Command::BorderWaveform)]),
             &spi_device_write(&[0x01]),
@@ -1260,7 +1266,7 @@ mod tests {
             &spi_device_write(&[0x01]),
             // 8. SetRamXRange cmd + data  (set_full_window)
             &spi_device_write(&[cmd_byte(Command::SetRamXRange)]),
-            &spi_device_write(&[0x00, 0x00, 0x63, 0x00]),
+            &spi_device_write(&[0x00, 0x00, 0x1F, 0x03]),
             // 9. SetRamYRange cmd + data
             &spi_device_write(&[cmd_byte(Command::SetRamYRange)]),
             &spi_device_write(&[0xDF, 0x01, 0x00, 0x00]),
@@ -1699,28 +1705,28 @@ mod tests {
     /// writes the region to 0x24, triggers the partial waveform, and syncs 0x26.
     #[tokio::test]
     async fn partial_area_programs_window_and_dual_plane() {
-        // Region: x=8..24 (bytes 1..2), y=10..20. Gdem reversed: y_ram 469..460.
+        // Region: x=8..24 (RAM-X pixels 8..23), y=10..20. Gdem reversed: y_ram 469..460.
         let area = Rectangle::new(Point::new(8, 10), Size::new(16, 10));
         let expect: Vec<SpiTransaction<u8>> = [
             &spi_device_write(&[cmd_byte(Command::DataEntryMode)]) as &[_],
             &spi_device_write(&[0x01]),
             &spi_device_write(&[cmd_byte(Command::SetRamXRange)]),
-            &spi_device_write(&[0x01, 0x00, 0x02, 0x00]), // byte start 1, end 2
+            &spi_device_write(&[0x08, 0x00, 0x17, 0x00]), // RAM-X pixels 8..23
             &spi_device_write(&[cmd_byte(Command::SetRamYRange)]),
             &spi_device_write(&[0xD5, 0x01, 0xCC, 0x01]), // 469=0x01D5, 460=0x01CC
             &spi_device_write(&[cmd_byte(Command::SetRamXCounter)]),
-            &spi_device_write(&[0x01, 0x00]),
+            &spi_device_write(&[0x08, 0x00]),
             &spi_device_write(&[cmd_byte(Command::SetRamYCounter)]),
             &spi_device_write(&[0xD5, 0x01]),
             &spi_device_write(&[cmd_byte(Command::WriteRamBW)]), // 0x24
             // 16px/8 * 10 rows = 2 * 10 = 20 bytes of region data (all 0xFF white)
             &spi_device_write(&[0xFF; 20]),
             &spi_device_write(&[cmd_byte(Command::DisplayUpdateCtrl2)]),
-            &spi_device_write(&[0xFC]), // OTP_PARTIAL
+            &spi_device_write(&[0xCF]), // OTP_PARTIAL
             &spi_device_write(&[cmd_byte(Command::MasterActivation)]),
             // dual-plane baseline: re-seat counters + write same region to 0x26
             &spi_device_write(&[cmd_byte(Command::SetRamXCounter)]),
-            &spi_device_write(&[0x01, 0x00]),
+            &spi_device_write(&[0x08, 0x00]),
             &spi_device_write(&[cmd_byte(Command::SetRamYCounter)]),
             &spi_device_write(&[0xD5, 0x01]),
             &spi_device_write(&[cmd_byte(Command::WriteRamRed)]), // 0x26
@@ -1743,7 +1749,7 @@ mod tests {
             v.push(PinTransaction::set(PinState::Low)); // WriteRamBW cmd
             v.push(PinTransaction::set(PinState::High)); // region data
             v.push(PinTransaction::set(PinState::Low)); // DisplayUpdateCtrl2 cmd
-            v.push(PinTransaction::set(PinState::High)); // 0xFC data
+            v.push(PinTransaction::set(PinState::High)); // 0xCF data
             v.push(PinTransaction::set(PinState::Low)); // MasterActivation cmd
             v.push(PinTransaction::set(PinState::Low)); // XCounter cmd
             v.push(PinTransaction::set(PinState::High));
@@ -1795,7 +1801,7 @@ mod tests {
 
         // set_full_window(): 4 cmd+data pairs.
         let full_window: [(Command, &[u8]); 4] = [
-            (Command::SetRamXRange, &[0x00, 0x00, 0x63, 0x00]),
+            (Command::SetRamXRange, &[0x00, 0x00, 0x1F, 0x03]),
             (Command::SetRamYRange, &[0xDF, 0x01, 0x00, 0x00]),
             (Command::SetRamXCounter, &[0x00, 0x00]),
             (Command::SetRamYCounter, &[0xDF, 0x01]),

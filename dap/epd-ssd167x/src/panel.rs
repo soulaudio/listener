@@ -53,7 +53,8 @@ pub trait Panel {
     const COLOR_MODE: ColorMode;
     /// `true` when gates scan bottom-to-top, so `y_ram = HEIGHT-1-y` (GDEM0397T81P).
     const GATE_SCAN_REVERSED: bool;
-    /// RAM-window X origin in bytes (0 unless the visible area is offset in RAM).
+    /// RAM-window X origin **in pixels** (0 unless the visible area is offset in
+    /// controller RAM).
     const X_OFFSET: u8;
     /// Data-entry mode byte (command `0x11`). `0x01` = X+, Y− (matches reversed scan).
     const DATA_ENTRY_MODE: u8;
@@ -85,7 +86,9 @@ impl Panel for Gdem0397t81p {
     const LUTS: Option<PanelLuts> = None;
     const OTP_FULL: u8 = 0xF7;
     const OTP_FAST: u8 = 0xC7;
-    const OTP_PARTIAL: u8 = 0xFC;
+    // DS-documented DisplayUpdateCtrl2 mode-2 display (Waveshare reuses 0xCF);
+    // replaces undocumented 0xFC. hardware-validate.
+    const OTP_PARTIAL: u8 = 0xCF;
     const SPEC: &'static eink_specs::DisplaySpec = &eink_specs::displays::GDEM0397T81P;
     type Buffer = [u8; 48_000];
 }
@@ -155,7 +158,9 @@ impl Panel for Waveshare37 {
     const LUTS: Option<PanelLuts> = Some(WS37_1GRAY);
     const OTP_FULL: u8 = 0xF7;
     const OTP_FAST: u8 = 0xC7;
-    const OTP_PARTIAL: u8 = 0xFC;
+    // DS-documented DisplayUpdateCtrl2 mode-2 display (Waveshare reuses 0xCF);
+    // replaces undocumented 0xFC. hardware-validate.
+    const OTP_PARTIAL: u8 = 0xCF;
     const SPEC: &'static eink_specs::DisplaySpec = &eink_specs::displays::WAVESHARE_37;
     type Buffer = [u8; 16_800];
 }
@@ -189,7 +194,7 @@ mod tests {
         assert_eq!(Gdem0397t81p::DATA_ENTRY_MODE, 0x01);
         assert!(Gdem0397t81p::LUTS.is_none());
         assert_eq!(Gdem0397t81p::OTP_FULL, 0xF7);
-        assert_eq!(Gdem0397t81p::OTP_PARTIAL, 0xFC);
+        assert_eq!(Gdem0397t81p::OTP_PARTIAL, 0xCF);
         assert_eq!(
             core::mem::size_of::<<Gdem0397t81p as Panel>::Buffer>(),
             48_000
