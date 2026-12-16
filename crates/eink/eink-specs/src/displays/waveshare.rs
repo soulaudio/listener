@@ -155,6 +155,32 @@ pub const WAVESHARE_5_65_SPECTRA6: DisplaySpec = DisplaySpec {
     quirks: Some(quirks_for_controller(Controller::ACeP)),
 };
 
+/// Waveshare 3.7" e-Paper HAT (280×480 native, SSD1677, Carta)
+///
+/// Dev-board panel for the Soul Audio Listener. Portrait-native 280×480 (480×280
+/// landscape marketing). 4-gray capable; v1 firmware drives it mono via the 3.7"
+/// reference GC/DU/A2 waveforms.
+pub const WAVESHARE_37: DisplaySpec = DisplaySpec {
+    name: "Waveshare 3.7\"",
+    width: 280,
+    height: 480,
+    controller: Controller::SSD1677,
+    panel_type: PanelType::Carta1200,
+    grayscale_levels: 4,
+    full_refresh_ms: 3000,
+    partial_refresh_ms: 500,
+    fast_refresh_ms: 1500,
+    ghosting_rate_partial: 0.10,
+    ghosting_rate_fast: 0.18,
+    flash_count_full: 3,
+    temp_optimal_min: 15,
+    temp_optimal_max: 35,
+    temp_operating_min: 0,
+    temp_operating_max: 50,
+    color_mode: None,
+    quirks: Some(quirks_for_controller(Controller::SSD1677)),
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,6 +209,13 @@ mod tests {
         // Diagonal is approximate - just check it's in reasonable range
         let diagonal = WAVESHARE_4_2_V2.diagonal_inches();
         assert!(diagonal > 3.0 && diagonal < 5.0);
+    }
+
+    #[test]
+    fn test_waveshare_37() {
+        assert_eq!(WAVESHARE_37.width, 280);
+        assert_eq!(WAVESHARE_37.height, 480);
+        assert_eq!(WAVESHARE_37.controller, Controller::SSD1677);
     }
 
     #[test]
