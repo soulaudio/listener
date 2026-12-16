@@ -903,6 +903,11 @@ git commit -m "feat(epd): windowed partial + dual-plane differential + real fast
 3. Custom/trimmed `0x32` LUT speed-tuning beyond the ported Waveshare tables.
 4. Physical wiring / on-hardware validation of the reversed-scan row ordering + dev-panel LUT byte sequence.
 
+### Post-implementation follow-ups (from the final whole-branch review, 2026-12-16 — all Minor, non-blocking)
+5. **`X_OFFSET` dual-use** (`driver.rs` `refresh_partial_area`/`write_region`): `x_byte_start = xu/8 + P::X_OFFSET` is used as both the RAM X address AND the framebuffer byte index — correct only while `X_OFFSET == 0` (both shipping panels). Documented with `// NOTE:` comments. When the first `X_OFFSET != 0` panel is added (likely with the Phase-E adapter), split the RAM address from the framebuffer index — or add a `const { assert!(P::X_OFFSET == 0) }` tripwire so a nonzero offset fails loudly at compile time instead of mis-rendering.
+6. **`0x26` old-plane not synced after full/fast refresh**: `refresh_full`/`refresh_fast` leave the differential "old" plane (`0x26`) stale, so the *first* windowed partial after a full/fast diffs against a mismatched baseline (one-frame ghosting). Harmless immediately post-`init` (both planes seeded white). Fix at bring-up: mirror the displayed frame into `0x26` at the end of full/fast, or seed the baseline before the first partial.
+7. **`OTP_*` naming + Waveshare37 update-stream coverage**: the `OTP_FULL/FAST/PARTIAL` consts are also emitted as the `DisplayUpdateCtrl2` mode byte on the MCU-LUT (`Waveshare37`) path, so the `OTP_` name is a mildly leaky seam; consider renaming to `MODE_*`. No host test covers the Waveshare37 update byte stream (geometry + LUT lengths only) — add one once hardware can validate the mode bytes against the `waveshareteam/e-Paper` `EPD_3in7.c` 1-gray sequence.
+
 ## Self-review notes
 - **Spec coverage:** rename (Task 1), Panel trait + Gdem + genericize + regression lock (Tasks 2–3), Waveshare37 + LUTs + descriptor (Task 4), fast/windowed/dual-plane (Task 5). All four spec phases covered; Gray4 + hardware adapter explicitly out of scope per spec.
 - **Regression lock:** Task 3 keeps the exact `spi_device_write` byte vectors; Task 5's `refresh_full` stays byte-identical for `Gdem0397t81p` (LUTS=None, OTP_FULL=0xF7).
