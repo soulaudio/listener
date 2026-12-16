@@ -45,6 +45,9 @@ use storage_fat32::SdStorage;
 #[cfg(feature = "bench")]
 mod bench;
 
+#[cfg(feature = "display-bringup")]
+mod display_bringup;
+
 /// A fixed timestamp source for the FAT layer. FAT records a write time on every
 /// file it creates/modifies; this firmware only opens files read-only, so the value
 /// is never written to the card — a constant is correct and avoids pulling an RTC
@@ -448,6 +451,13 @@ async fn main(_spawner: Spawner) {
     config.rcc.mux.persel = embassy_stm32::rcc::mux::Persel::HSI;
     let p = embassy_stm32::init(config);
     obs::info!("board-h7a3: boot");
+
+    // --- E-paper panel bring-up (feature `display-bringup`): drive the SSD1677 on
+    // SPI1/CN7 directly, show a test pattern, deep-sleep. Runs first so it works even
+    // with no SD card. Consumes SPI1 + PA5/PA7/PA6/PD14/PD15/PB9 (all distinct from
+    // the SD's SPI3/PC9-12); blocking SPI, so no DMA channel. ---
+    #[cfg(feature = "display-bringup")]
+    display_bringup::run(p.SPI1, p.PA5, p.PA7, p.PD14, p.PD15, p.PA6, p.PB9).await;
 
     // --- Storage slice bring-up: probe the PmodMicroSD over SPI3 ---
     // Pins are declared once in the dev-board profile `dap_hw_spec::devboard::SD_SPI3`
