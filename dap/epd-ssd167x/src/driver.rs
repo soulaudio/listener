@@ -259,6 +259,41 @@ where
         Err(DisplayError::Timeout)
     }
 
+    /// Wait for a refresh waveform to finish, using BUSY as an *advisory* signal
+    /// while guaranteeing a minimum `floor_ms` hold.
+    ///
+    /// On a hand-wired dev rig the BUSY line is frequently unreliable: it can read
+    /// LOW throughout (never asserting — a loose signal wire) or be stuck HIGH
+    /// (disconnected input + pull-up). Trusting BUSY alone then cuts the waveform
+    /// short and leaves a ghosted or partially-updated image. So poll BUSY — it
+    /// legitimately shortens the wait when the panel clears late — but always hold
+    /// for at least `floor_ms`, the panel's own waveform duration (`P::SPEC`), so
+    /// the update physically completes regardless of what the BUSY line reports.
+    ///
+    /// Unlike [`Ssd167x::wait_busy`], this never returns `Timeout`: BUSY is
+    /// advisory here, so a stuck line must not fail an otherwise-valid refresh.
+    async fn wait_refresh(&mut self, floor_ms: u32) -> Result<(), DisplayError> {
+        const POLL_MS: u32 = 10;
+        // Trust BUSY up to the floor plus a short grace, so a slow/cold panel that
+        // holds BUSY slightly past the typical duration is still honored, while a
+        // stuck-HIGH line falls through to the floor instead of hanging forever.
+        let max_polls = floor_ms.div_ceil(POLL_MS).saturating_add(50);
+        let mut elapsed_ms = 0u32;
+        for _ in 0..max_polls {
+            if !self.busy.is_high().map_err(|_| DisplayError::Gpio)? {
+                break;
+            }
+            self.delay.delay_ms(POLL_MS).await;
+            elapsed_ms = elapsed_ms.saturating_add(POLL_MS);
+        }
+        if elapsed_ms < floor_ms {
+            self.delay
+                .delay_ms(floor_ms.saturating_sub(elapsed_ms))
+                .await;
+        }
+        Ok(())
+    }
+
     // -----------------------------------------------------------------------
     // Reset
     // -----------------------------------------------------------------------
@@ -591,7 +626,7 @@ where
         self.cmd_data(Command::DisplayUpdateCtrl2, &[P::OTP_PARTIAL])
             .await?;
         self.send_command(Command::MasterActivation).await?;
-        self.wait_busy().await?;
+        self.wait_refresh(P::SPEC.partial_refresh_ms).await?;
 
         // Dual-plane differential baseline: write the same region to the old plane (0x26).
         self.set_ram_x_counter(x_ram_start).await?;
@@ -660,7 +695,7 @@ where
         self.cmd_data(Command::DisplayUpdateCtrl2, &[P::OTP_FULL])
             .await?;
         self.send_command(Command::MasterActivation).await?;
-        self.wait_busy().await?;
+        self.wait_refresh(P::SPEC.full_refresh_ms).await?;
 
         self.partial_refresh_count = 0;
         Ok(())
@@ -691,7 +726,7 @@ where
         self.cmd_data(Command::DisplayUpdateCtrl2, &[P::OTP_FAST])
             .await?;
         self.send_command(Command::MasterActivation).await?;
-        self.wait_busy().await?;
+        self.wait_refresh(P::SPEC.fast_refresh_ms).await?;
 
         self.partial_refresh_count = self.partial_refresh_count.saturating_add(1);
         Ok(())
