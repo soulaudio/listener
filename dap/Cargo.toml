@@ -31,3 +31,15 @@ eink-specs = { path = "../crates/eink/eink-specs" }
 opt-level = 3
 [profile.test.package.soul-audio-core]
 opt-level = 3
+
+# board-h7a3 (the on-target binary) and dap-core (its `App`) must build at -O3 even in
+# the dev profile, so return-value optimisation constructs the ~201 KiB `App` in place
+# inside `APP_CELL`. Unoptimised, the nested by-value constructors (AudioPlayer -> Engine
+# -> Deck -> AnyDecoder) materialise the whole `App` on `main`'s stack and overflow it ->
+# HardFault at boot (observed on hardware 2026-12-16). Release remains the *measured*
+# stack/perf reference (see board-h7a3's `STACK_RESERVE_BYTES` + tools/mcu-stackprobe);
+# these overrides only make the dev profile also boot in-place and read at full speed.
+[profile.dev.package.board-h7a3]
+opt-level = 3
+[profile.dev.package.dap-core]
+opt-level = 3

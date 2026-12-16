@@ -6,6 +6,13 @@
 //! display toolkit. ui-4 moved the DAP onto the no-alloc `eink-ui` toolkit
 //! (proven by `dap-sim`'s `alloc_policy` test), so the whole embedded path is
 //! alloc-free and this crate needs neither an allocator nor `unsafe`.
+//!
+//! **Build profile:** `--release` is the measured stack/perf reference (the
+//! `STACK_RESERVE_BYTES` budget and `tools/mcu-stackprobe` figures are release
+//! numbers). The dev profile would otherwise construct the ~201 KiB `App` on the
+//! stack and HardFault at boot, so `dap/Cargo.toml` pins `board-h7a3` + `dap-core`
+//! to `opt-level = 3` in dev as well — enough for RVO to build `App` in place in
+//! `APP_CELL`, so `cargo run` (debug) boots too, just larger/less-measured than release.
 #![no_std]
 #![no_main]
 #![forbid(unsafe_code)]
@@ -97,14 +104,51 @@ static ACTIVE_SD_HZ: core::sync::atomic::AtomicU32 =
 /// board. This is the one function production overrides for different pins or a
 /// different SD peripheral. 400 kHz is the SD-spec-safe init clock (slow but correct
 /// for a "does it mount" bring-up; a later increment bumps the bus post-init).
+/// Bounded "does a card answer on MISO?" probe, run BEFORE handing the bus to
+/// embedded-sdmmc's `acquire` — which can spin forever (its internal "receive until
+/// not 0xFF" waits never return when MISO reads a constant idle level, i.e. no card,
+/// a dead MISO/CS wire, or a mis-ordered signal jumper). Sends CMD0 (GO_IDLE_STATE)
+/// up to `TRIES` times and looks for the R1 idle token `0x01`. This is the bus
+/// "timeout": it never blocks longer than `TRIES` short transfers, so a clean
+/// `false` lets the boot log a wiring hint and park instead of hanging. CMD0 is
+/// idempotent, so embedded-sdmmc's own acquire re-runs it cleanly afterwards.
+fn card_responds(spi_dev: &mut DevSpiDevice) -> bool {
+    use embedded_hal::spi::SpiDevice as _;
+    const TRIES: usize = 32;
+    // ~80 clocks of all-ones to let the card wake into SPI mode.
+    let _ = spi_dev.transfer(&mut [0u8; 10], &[0xFF; 10]);
+    for _ in 0..TRIES {
+        // CMD0: 0x40 | 0, arg 0x00000000, CRC 0x95; trailing 0xFF clock R1 out in-transaction.
+        let tx: [u8; 14] = [
+            0x40, 0x00, 0x00, 0x00, 0x00, 0x95, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        ];
+        let mut rx = [0u8; 14];
+        if spi_dev.transfer(&mut rx, &tx).is_ok() && rx.iter().skip(6).any(|&b| b == 0x01) {
+            return true;
+        }
+    }
+    false
+}
+
 fn mount_sd(spi: DevSpiBus, cs: Output<'static>) -> Option<&'static DevVolumeMgr> {
     // `ExclusiveDevice::new` only fails if setting CS high fails; an embassy `Output`
     // is infallible (`Error = Infallible`), so the `Err` arm is unreachable — handled
     // with an empty match rather than `unwrap`, so there is no panic path.
-    let spi_dev = match ExclusiveDevice::new(spi, cs, Delay) {
+    let mut spi_dev = match ExclusiveDevice::new(spi, cs, Delay) {
         Ok(dev) => dev,
         Err(e) => match e {},
     };
+    // Bounded presence probe before embedded-sdmmc's (potentially-hanging) acquire.
+    // A non-answering bus here is almost always a signal-jumper fault on the hand-wired
+    // rig (power is separate), so name the exact pins to check.
+    if !card_responds(&mut spi_dev) {
+        obs::error!(
+            "sd: no CMD0/R1 response after probe — card not answering on MISO. Check SPI signal \
+             jumpers: CS=PC9(CN8-4) SCK=PC10(CN8-6) MISO=PC11(CN8-8) MOSI=PC12(CN8-10), and that \
+             the card is seated. Power is OK if the 3V3 rail reads ~3.3 V. Parking."
+        );
+        return None;
+    }
     let sdcard = SdCard::new(spi_dev, Delay);
     match sdcard.num_bytes() {
         Ok(bytes) => obs::info!("sd: card detected over SPI — ~{=u64} MB", bytes / 1_048_576),
@@ -305,18 +349,21 @@ type Dap =
 /// `memory.x` maps a single RAM region, the 1 MB AXI SRAM, and cortex-m-rt puts
 /// the stack at the top of it. So the "put the main stack in AXI SRAM, not DTCM"
 /// recommendation (`dap-sim/tests/stack_highwater.rs`) is already in force here.
-/// This board's real `App` -- `App<stubs, &'static mut [i32], PRELOAD = 0>` --
-/// is 174.7 KiB (`dap-arch-tests`' `component_footprint_roster` measures the
-/// same from the same instantiation; a stale comment there still cites 332 KiB
-/// from the old PRELOAD=1 / pre-externalization era), `SCRATCH` is 256 KiB, and
-/// total static storage ~432 KiB leaves ~592 KiB of stack headroom.
+/// This board's real `App` -- `App<stubs, SdStorage, &'static mut [i32], PRELOAD = 0>` --
+/// is ~201 KiB (206240 B, `size_of::<Dap>()` measured on hardware 2026-12-16;
+/// `dap-arch-tests`' `component_footprint_roster` measures the nearly-identical
+/// `StubStorage` variant), `SCRATCH` is 256 KiB, and total static storage ~457 KiB
+/// leaves ~567 KiB of stack headroom. NOTE: that headroom is only usable because
+/// `App` is built IN PLACE (see the `init_with` call site + `dap/Cargo.toml`'s dev
+/// `opt-level = 3` override) — a debug/no-RVO build materialises all 201 KiB on the
+/// stack during construction and HardFaults at boot (diagnosed 2026-12-16).
 ///
 /// On-target runtime stack high-water is now MEASURED, not just reasoned about:
 /// `tools/mcu-stackprobe` runs the real open->decode->pump path under QEMU
 /// (`mps2-an500`, Cortex-M7) with stack-painting. The worst-case track-open
 /// transient (Matroska-FLAC) is ~219 KiB of stack growth below the call site as
 /// of the pin bump to soul-audio-core #111 + #113 (it was ~297) -- it fits the
-/// 592 KiB headroom with ~373 KiB to spare. (An earlier revision of
+/// ~567 KiB headroom with ~348 KiB to spare. (An earlier revision of
 /// this note cited a ~1 MB figure from that harness; that was a measurement bug --
 /// it counted the probe's own `main` frame by measuring depth from the top of RAM
 /// instead of growth below the call site -- fixed 2026-11-19, see

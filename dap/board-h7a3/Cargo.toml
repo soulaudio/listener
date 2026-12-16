@@ -27,7 +27,7 @@ bench = []
 hardware = ["dep:embassy-executor", "dep:embassy-time", "dep:embassy-stm32",
             "dep:cortex-m-rt", "dep:cortex-m", "dep:defmt", "dep:defmt-rtt", "dep:panic-probe",
             "dep:soul-audio-core", "dep:static_cell", "dep:dap-core", "dep:dap-hw-spec",
-            "dep:embedded-sdmmc", "dep:embedded-hal-bus", "dep:storage-fat32",
+            "dep:embedded-sdmmc", "dep:embedded-hal-bus", "dep:embedded-hal", "dep:storage-fat32",
             "dap-core/defmt", "storage-fat32/defmt"]
 
 [[bin]]
@@ -90,6 +90,10 @@ static_cell = { version = "2", optional = true }
 # wants. default-features = false keeps it no_std/no-log (matches `storage-fat32`).
 embedded-sdmmc   = { version = "0.10", default-features = false, optional = true }
 embedded-hal-bus = { version = "0.3", optional = true }
+# embedded-hal 1.0 `SpiDevice` trait, used for the bounded CMD0 presence probe in
+# `mount_sd` (so a non-answering SD bus reports + parks instead of hanging inside
+# embedded-sdmmc's acquire). Already in the tree transitively via the two crates above.
+embedded-hal     = { version = "1.0", optional = true }
 # The board-agnostic Storage adapter (SdStorage/SdSource over any BlockDevice) — the
 # REUSED file logic. The board only supplies the concrete SPI block device above; the
 # production board swaps that and keeps this unchanged.
