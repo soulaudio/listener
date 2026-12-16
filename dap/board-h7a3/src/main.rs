@@ -45,8 +45,11 @@ use storage_fat32::SdStorage;
 #[cfg(feature = "bench")]
 mod bench;
 
-#[cfg(feature = "display-bringup")]
+#[cfg(all(feature = "display-bringup", not(feature = "eink-bench")))]
 mod display_bringup;
+
+#[cfg(feature = "eink-bench")]
+mod eink_bench;
 
 /// A fixed timestamp source for the FAT layer. FAT records a write time on every
 /// file it creates/modifies; this firmware only opens files read-only, so the value
@@ -456,8 +459,13 @@ async fn main(_spawner: Spawner) {
     // SPI1/CN7 directly, show a test pattern, deep-sleep. Runs first so it works even
     // with no SD card. Consumes SPI1 + PA5/PA7/PA6/PD14/PD15/PB9 (all distinct from
     // the SD's SPI3/PC9-12); blocking SPI, so no DMA channel. ---
-    #[cfg(feature = "display-bringup")]
+    #[cfg(all(feature = "display-bringup", not(feature = "eink-bench")))]
     display_bringup::run(p.SPI1, p.PA5, p.PA7, p.PD14, p.PD15, p.PA6, p.PB9).await;
+
+    // E-ink benchmark runner (feature `eink-bench`): times the refresh modes over RTT,
+    // then falls through to the normal boot (SD is a different bus, no conflict).
+    #[cfg(feature = "eink-bench")]
+    eink_bench::run(p.SPI1, p.PA5, p.PA7, p.PD14, p.PD15, p.PA6, p.PB9).await;
 
     // --- Storage slice bring-up: probe the PmodMicroSD over SPI3 ---
     // Pins are declared once in the dev-board profile `dap_hw_spec::devboard::SD_SPI3`
