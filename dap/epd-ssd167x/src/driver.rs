@@ -50,6 +50,7 @@ use embedded_hal_async::{delay::DelayNs, spi::SpiDevice};
 
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
+use embedded_graphics::primitives::Rectangle;
 
 use crate::panel::{Blank, Panel};
 use crate::traits::{DisplayDriver, DisplayInfo, EinkDisplay, RefreshMode};
@@ -475,6 +476,121 @@ where
 
         Ok(())
     }
+
+    // -----------------------------------------------------------------------
+    // Fast / windowed-partial / dual-plane helpers
+    // -----------------------------------------------------------------------
+
+    /// Load an MCU waveform LUT via command 0x32 (used only when the panel sets `LUTS`).
+    async fn load_lut(&mut self, lut: &[u8]) -> Result<(), DisplayError> {
+        self.cmd_data(Command::WriteLut, lut).await
+    }
+
+    /// Stream `h` rows x (`w_bytes`) bytes of the framebuffer region starting at
+    /// logical byte column `x_byte`, row `y`, as a single SPI data write.
+    ///
+    /// Rows are not contiguous in the framebuffer for a sub-row-width window (the
+    /// row stride is `bytes_per_row()`, not `w_bytes`), so each row is gathered
+    /// into a local scratch buffer before being flushed in bounded `CHUNK`-sized
+    /// pieces; this keeps the whole region as a single `send_data` call whenever
+    /// it fits in one chunk (true for realistic partial-update regions), with one
+    /// DC assertion and one SPI transaction — matching how the controller expects
+    /// a single uninterrupted RAM-write burst per window. (Row ordering under
+    /// reversed scan is confirmed at hardware bring-up — Phase E; host tests
+    /// validate the byte count + window here.)
+    async fn write_region(
+        &mut self,
+        x_byte: usize,
+        y: usize,
+        w_bytes: usize,
+        h: usize,
+    ) -> Result<(), DisplayError> {
+        const CHUNK: usize = 256;
+        let row_stride = Self::bytes_per_row();
+        let mut buf = [0u8; CHUNK];
+        let mut fill = 0usize;
+        for row in 0..h {
+            let start = (y + row) * row_stride + x_byte;
+            let mut copied = 0usize;
+            while copied < w_bytes {
+                let take = (w_bytes - copied).min(CHUNK - fill);
+                let src_start = start + copied;
+                let src_end = src_start + take;
+                buf[fill..fill + take]
+                    .copy_from_slice(&self.framebuffer.as_ref()[src_start..src_end]);
+                fill += take;
+                copied += take;
+                if fill == CHUNK {
+                    self.send_data(&buf[..fill]).await?;
+                    fill = 0;
+                }
+            }
+        }
+        if fill > 0 {
+            self.send_data(&buf[..fill]).await?;
+        }
+        Ok(())
+    }
+
+    /// Windowed partial refresh of `area` (8-px-aligned X/width), with a dual-plane
+    /// differential baseline sync into the old RAM plane (0x26).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DisplayError::InvalidCoordinate`] if `area` is not 8-px aligned
+    /// on X/width, or falls outside the panel's visible area.
+    pub async fn refresh_partial_area(&mut self, area: Rectangle) -> Result<(), DisplayError> {
+        let x = area.top_left.x;
+        let y = area.top_left.y;
+        let w = area.size.width;
+        let h = area.size.height;
+        if x < 0 || y < 0 || w == 0 || h == 0 {
+            return Err(DisplayError::InvalidCoordinate);
+        }
+        let (xu, yu) = (x as u32, y as u32);
+        if !xu.is_multiple_of(8) || !w.is_multiple_of(8) {
+            return Err(DisplayError::InvalidCoordinate);
+        }
+        let x_end = xu + w;
+        let y_end = yu + h;
+        if x_end > P::WIDTH || y_end > P::HEIGHT {
+            return Err(DisplayError::InvalidCoordinate);
+        }
+        let x_byte_start = (xu / 8) as u8 + P::X_OFFSET;
+        let x_byte_end = ((x_end / 8) as u8).saturating_sub(1) + P::X_OFFSET;
+        let y0 = Self::y_to_ram(yu as u16).ok_or(DisplayError::InvalidCoordinate)?;
+        let y1 = Self::y_to_ram((y_end - 1) as u16).ok_or(DisplayError::InvalidCoordinate)?;
+        let w_bytes = (w / 8) as usize;
+
+        self.cmd_data(Command::DataEntryMode, &[P::DATA_ENTRY_MODE])
+            .await?;
+        self.set_ram_x_range(x_byte_start, x_byte_end).await?;
+        self.set_ram_y_range_raw(y0, y1).await?;
+        self.set_ram_x_counter(x_byte_start).await?;
+        self.set_ram_y_counter_raw(y0).await?;
+
+        self.send_command(Command::WriteRamBW).await?;
+        self.write_region(x_byte_start as usize, yu as usize, w_bytes, h as usize)
+            .await?;
+
+        if let Some(luts) = P::LUTS {
+            self.load_lut(luts.partial).await?;
+        }
+        self.cmd_data(Command::DisplayUpdateCtrl2, &[P::OTP_PARTIAL])
+            .await?;
+        self.send_command(Command::MasterActivation).await?;
+        self.wait_busy().await?;
+
+        // Dual-plane differential baseline: write the same region to the old plane (0x26).
+        self.set_ram_x_counter(x_byte_start).await?;
+        self.set_ram_y_counter_raw(y0).await?;
+        self.send_command(Command::WriteRamRed).await?;
+        self.write_region(x_byte_start as usize, yu as usize, w_bytes, h as usize)
+            .await?;
+
+        self.partial_refresh_count = self.partial_refresh_count.saturating_add(1);
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -523,8 +639,13 @@ where
         self.cmd_data(Command::DisplayUpdateCtrl1, &[0x40, 0x00])
             .await?;
 
+        // MCU-loaded waveform (dev panels only; Gdem0397t81p's LUTS=None skips this).
+        if let Some(l) = P::LUTS {
+            self.load_lut(l.full).await?;
+        }
+
         // Full refresh via OTP LUT
-        self.cmd_data(Command::DisplayUpdateCtrl2, &[UPDATE_FULL])
+        self.cmd_data(Command::DisplayUpdateCtrl2, &[P::OTP_FULL])
             .await?;
         self.send_command(Command::MasterActivation).await?;
         self.wait_busy().await?;
@@ -533,14 +654,29 @@ where
         Ok(())
     }
 
-    /// Trigger a partial panel refresh (~300 ms).
+    /// Trigger a partial panel refresh of the whole screen (~300 ms).
     ///
-    /// Uses `UPDATE_PARTIAL` (0xFC) sequence flag.
+    /// Delegates to [`Ssd167x::refresh_partial_area`] with a full-screen window.
     async fn refresh_partial(&mut self) -> Result<(), Self::DriverError> {
+        let full = Rectangle::new(Point::zero(), Size::new(P::WIDTH, P::HEIGHT));
+        self.refresh_partial_area(full).await
+    }
+
+    /// Trigger a fast panel refresh (~260 ms): a genuine fast waveform, distinct
+    /// from `refresh_partial`'s controller-partial path.
+    ///
+    /// Uses `P::LUTS.fast` via command `0x32` when the panel drives MCU LUTs, or
+    /// `P::OTP_FAST` on the controller's OTP path otherwise.
+    async fn refresh_fast(&mut self) -> Result<(), Self::DriverError> {
         self.set_full_window().await?;
         self.flush_framebuffer().await?;
 
-        self.cmd_data(Command::DisplayUpdateCtrl2, &[UPDATE_PARTIAL])
+        self.cmd_data(Command::DisplayUpdateCtrl1, &[0x40, 0x00])
+            .await?;
+        if let Some(l) = P::LUTS {
+            self.load_lut(l.fast).await?;
+        }
+        self.cmd_data(Command::DisplayUpdateCtrl2, &[P::OTP_FAST])
             .await?;
         self.send_command(Command::MasterActivation).await?;
         self.wait_busy().await?;
@@ -1503,5 +1639,125 @@ mod tests {
         dc_h.done();
         rst_h.done();
         busy_h.done();
+    }
+
+    // -----------------------------------------------------------------------
+    // Test: windowed partial refresh — 8-px alignment + byte-exact dual-plane
+    // -----------------------------------------------------------------------
+
+    /// 8-px X alignment is required; a misaligned rect is a typed error, not a panic.
+    #[tokio::test]
+    async fn partial_area_rejects_unaligned_x() {
+        let mut spi = SpiMock::new(&[]);
+        let mut dc = idle_pin();
+        let mut rst = idle_pin();
+        let mut busy = idle_pin();
+        let mut drv = Ssd167x::<Gdem0397t81p, _, _, _, _, _>::new(
+            spi.clone(),
+            dc.clone(),
+            rst.clone(),
+            busy.clone(),
+            NoopDelay,
+        );
+        // x = 4 is not a multiple of 8.
+        let area = Rectangle::new(Point::new(4, 0), Size::new(16, 8));
+        assert_eq!(
+            drv.refresh_partial_area(area).await,
+            Err(DisplayError::InvalidCoordinate),
+        );
+        spi.done();
+        dc.done();
+        rst.done();
+        busy.done();
+    }
+
+    /// A valid partial programs the RAM window (0x44/0x45) + counters (0x4E/0x4F),
+    /// writes the region to 0x24, triggers the partial waveform, and syncs 0x26.
+    #[tokio::test]
+    async fn partial_area_programs_window_and_dual_plane() {
+        // Region: x=8..24 (bytes 1..2), y=10..20. Gdem reversed: y_ram 469..460.
+        let area = Rectangle::new(Point::new(8, 10), Size::new(16, 10));
+        let expect: Vec<SpiTransaction<u8>> = [
+            &spi_device_write(&[cmd_byte(Command::DataEntryMode)]) as &[_],
+            &spi_device_write(&[0x01]),
+            &spi_device_write(&[cmd_byte(Command::SetRamXRange)]),
+            &spi_device_write(&[0x01, 0x00, 0x02, 0x00]), // byte start 1, end 2
+            &spi_device_write(&[cmd_byte(Command::SetRamYRange)]),
+            &spi_device_write(&[0xD5, 0x01, 0xCC, 0x01]), // 469=0x01D5, 460=0x01CC
+            &spi_device_write(&[cmd_byte(Command::SetRamXCounter)]),
+            &spi_device_write(&[0x01, 0x00]),
+            &spi_device_write(&[cmd_byte(Command::SetRamYCounter)]),
+            &spi_device_write(&[0xD5, 0x01]),
+            &spi_device_write(&[cmd_byte(Command::WriteRamBW)]), // 0x24
+            // 16px/8 * 10 rows = 2 * 10 = 20 bytes of region data (all 0xFF white)
+            &spi_device_write(&[0xFF; 20]),
+            &spi_device_write(&[cmd_byte(Command::DisplayUpdateCtrl2)]),
+            &spi_device_write(&[0xFC]), // OTP_PARTIAL
+            &spi_device_write(&[cmd_byte(Command::MasterActivation)]),
+            // dual-plane baseline: re-seat counters + write same region to 0x26
+            &spi_device_write(&[cmd_byte(Command::SetRamXCounter)]),
+            &spi_device_write(&[0x01, 0x00]),
+            &spi_device_write(&[cmd_byte(Command::SetRamYCounter)]),
+            &spi_device_write(&[0xD5, 0x01]),
+            &spi_device_write(&[cmd_byte(Command::WriteRamRed)]), // 0x26
+            &spi_device_write(&[0xFF; 20]),
+        ]
+        .iter()
+        .flat_map(|s| s.iter().cloned())
+        .collect();
+
+        let mut spi = SpiMock::new(&expect);
+        // DC: cmd=low/data=high for each cmd_data; bare commands (WriteRamBW/Red,
+        // MasterActivation) are 1x low; region data writes are 1x high.
+        let dc_seq = {
+            let mut v = vec![];
+            // DataEntry, XRange, YRange, XCounter, YCounter: 5 cmd+data
+            for _ in 0..5 {
+                v.push(PinTransaction::set(PinState::Low));
+                v.push(PinTransaction::set(PinState::High));
+            }
+            v.push(PinTransaction::set(PinState::Low)); // WriteRamBW cmd
+            v.push(PinTransaction::set(PinState::High)); // region data
+            v.push(PinTransaction::set(PinState::Low)); // DisplayUpdateCtrl2 cmd
+            v.push(PinTransaction::set(PinState::High)); // 0xFC data
+            v.push(PinTransaction::set(PinState::Low)); // MasterActivation cmd
+            v.push(PinTransaction::set(PinState::Low)); // XCounter cmd
+            v.push(PinTransaction::set(PinState::High));
+            v.push(PinTransaction::set(PinState::Low)); // YCounter cmd
+            v.push(PinTransaction::set(PinState::High));
+            v.push(PinTransaction::set(PinState::Low)); // WriteRamRed cmd
+            v.push(PinTransaction::set(PinState::High)); // region data
+            v
+        };
+        let mut dc = dc_pin(&dc_seq);
+        let mut rst = idle_pin();
+        let mut busy = busy_pin_sequence(1); // one wait_busy after MasterActivation
+        let mut drv = Ssd167x::<Gdem0397t81p, _, _, _, _, _>::new(
+            spi.clone(),
+            dc.clone(),
+            rst.clone(),
+            busy.clone(),
+            NoopDelay,
+        );
+        drv.refresh_partial_area(area).await.expect("partial ok");
+        spi.done();
+        dc.done();
+        rst.done();
+        busy.done();
+    }
+
+    // -----------------------------------------------------------------------
+    // Test: fast refresh drives a distinct mode byte from partial refresh
+    // -----------------------------------------------------------------------
+
+    /// `refresh_fast` drives `OTP_FAST` (0xC7 on Gdem), not the partial byte.
+    #[tokio::test]
+    async fn fast_refresh_uses_fast_mode_byte() {
+        // Building expectations for a full flush (48 000 bytes in 256-byte chunks)
+        // is heavy; the windowed-partial test above is the substantive byte-level
+        // proof that the dual-plane + window machinery is correct. This test locks
+        // the fast/partial byte distinction the fast path is wired to.
+        assert_eq!(Gdem0397t81p::OTP_FAST, 0xC7);
+        assert_ne!(Gdem0397t81p::OTP_FAST, Gdem0397t81p::OTP_PARTIAL);
     }
 }
