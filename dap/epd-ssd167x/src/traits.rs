@@ -1,7 +1,7 @@
 //! Display-driver abstraction traits.
 //!
 //! Salvaged from the retired v1 `platform` crate (`crates/platform/src/
-//! display.rs`) so this driver crate is self-contained. [`Ssd1677`](crate::Ssd1677)
+//! display.rs`) so this driver crate is self-contained. [`Ssd167x`](crate::Ssd167x)
 //! implements [`DisplayDriver`] + [`EinkDisplay`]; a Phase-E board adapter can be
 //! generic over these, or use the driver's `embedded_graphics::DrawTarget` impl
 //! directly. (The v1 `platform::DisplayError` is intentionally NOT carried over —

@@ -34,8 +34,8 @@
 #![allow(clippy::doc_markdown)]
 // SSD1677 driver docs use hardware signal names and register names that read better without backticks
 // Display geometry constants are u32 (matching embedded-graphics) but SSD1677
-// registers are u16/u8.  These narrowing casts are safe because DISPLAY_WIDTH=800
-// and DISPLAY_HEIGHT=480 both fit in u16, and BYTES_PER_ROW=100 fits in u8.
+// registers are u16/u8.  These narrowing casts are safe because P::WIDTH=800
+// and P::HEIGHT=480 (for Gdem0397t81p) both fit in u16, and bytes_per_row()=100 fits in u8.
 // Pixel coordinates from embedded-graphics are i32; after bounds checks they
 // are always non-negative so casting to usize is safe.
 #![allow(
@@ -51,18 +51,8 @@ use embedded_hal_async::{delay::DelayNs, spi::SpiDevice};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 
+use crate::panel::{Blank, Panel};
 use crate::traits::{DisplayDriver, DisplayInfo, EinkDisplay, RefreshMode};
-use crate::{DISPLAY_HEIGHT, DISPLAY_WIDTH};
-
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-/// Bytes per row: 800 pixels / 8 bits = 100 bytes.
-pub const BYTES_PER_ROW: usize = DISPLAY_WIDTH as usize / 8;
-
-/// Total framebuffer size for 1bpp (black/white) at 800×480.
-pub const FRAMEBUFFER_SIZE_1BPP: usize = BYTES_PER_ROW * DISPLAY_HEIGHT as usize;
 
 // ---------------------------------------------------------------------------
 // Command enum
@@ -145,6 +135,7 @@ pub const UPDATE_POWER_ON: u8 = 0xE0;
 /// SSD1677 / SSD2677 display driver.
 ///
 /// Generic over:
+/// - `P`    — a [`Panel`] descriptor (geometry, scan direction, waveform source).
 /// - `SPI` — an async [`embedded_hal_async::spi::SpiDevice`] (manages CS).
 /// - `DC`  — Data/Command [`embedded_hal::digital::OutputPin`].
 /// - `RST` — Reset [`embedded_hal::digital::OutputPin`].
@@ -154,7 +145,7 @@ pub const UPDATE_POWER_ON: u8 = 0xE0;
 /// On the STM32H743 target supply `embassy_time::Delay` for the `DELAY`
 /// parameter.  In host tests supply `embedded_hal_mock::eh1::delay::NoopDelay`
 /// or a custom implementation.
-pub struct Ssd1677<SPI, DC, RST, BUSY, DELAY> {
+pub struct Ssd167x<P: Panel, SPI, DC, RST, BUSY, DELAY> {
     spi: SPI,
     dc: DC,
     rst: RST,
@@ -162,15 +153,16 @@ pub struct Ssd1677<SPI, DC, RST, BUSY, DELAY> {
     delay: DELAY,
     refresh_mode: RefreshMode,
     partial_refresh_count: u8,
-    /// 1bpp packed framebuffer (800×480 / 8 bytes = 48 000 bytes).
+    /// 1bpp packed framebuffer, sized exactly for `P` (800×480 / 8 = 48 000
+    /// bytes for [`Gdem0397t81p`](crate::panel::Gdem0397t81p)).
     ///
     /// `draw_iter` accumulates pixel writes here; a subsequent call to
     /// `refresh_full` / `refresh_partial` pushes the buffer to the
     /// controller's RAM and triggers a panel update.
-    framebuffer: [u8; FRAMEBUFFER_SIZE_1BPP],
+    framebuffer: P::Buffer,
 }
 
-impl<SPI, DC, RST, BUSY, DELAY> Ssd1677<SPI, DC, RST, BUSY, DELAY>
+impl<P: Panel, SPI, DC, RST, BUSY, DELAY> Ssd167x<P, SPI, DC, RST, BUSY, DELAY>
 where
     SPI: SpiDevice,
     DC: OutputPin,
@@ -178,6 +170,18 @@ where
     BUSY: InputPin,
     DELAY: DelayNs,
 {
+    /// 1bpp framebuffer length in bytes for `P`.
+    #[inline]
+    const fn fb_len() -> usize {
+        crate::panel::mono_len(P::WIDTH, P::HEIGHT)
+    }
+
+    /// Bytes per row for `P` (pixels / 8, rounded up).
+    #[inline]
+    const fn bytes_per_row() -> usize {
+        (P::WIDTH as usize).div_ceil(8)
+    }
+
     /// Create a new driver instance.
     ///
     /// The framebuffer is initialised to all-white (0xFF).
@@ -195,7 +199,7 @@ where
             delay,
             refresh_mode: RefreshMode::Full,
             partial_refresh_count: 0,
-            framebuffer: [0xFF; FRAMEBUFFER_SIZE_1BPP],
+            framebuffer: P::Buffer::blank(),
         }
     }
 
@@ -282,19 +286,23 @@ where
     /// is `0x01` (X+, Y−).  RAM row 0 corresponds to the bottom physical
     /// gate, so `y_ram = HEIGHT - 1 - y_logical`.
     ///
-    /// Returns `None` if `y_logical >= DISPLAY_HEIGHT` (out-of-bounds).
+    /// Returns `None` if `y_logical >= P::HEIGHT` (out-of-bounds).
     #[inline]
     pub(crate) fn y_to_ram(y_logical: u16) -> Option<u16> {
-        // DISPLAY_HEIGHT = 480 fits in u16 (max 65535). The cast is lossless.
+        // P::HEIGHT = 480 (for Gdem0397t81p) fits in u16 (max 65535). The cast is lossless.
         #[allow(clippy::arithmetic_side_effects)]
-        if y_logical >= DISPLAY_HEIGHT as u16 {
+        if y_logical >= P::HEIGHT as u16 {
             return None;
         }
-        // The guard above ensures y_logical <= DISPLAY_HEIGHT - 1, so:
-        //   (DISPLAY_HEIGHT as u16 - 1): 480 - 1 = 479, no underflow (DISPLAY_HEIGHT >= 1).
+        // The guard above ensures y_logical <= P::HEIGHT - 1, so:
+        //   (P::HEIGHT as u16 - 1): 480 - 1 = 479, no underflow (P::HEIGHT >= 1).
         //   (479) - y_logical: y_logical <= 479, so result >= 0, no underflow.
         #[allow(clippy::arithmetic_side_effects)]
-        Some((DISPLAY_HEIGHT as u16 - 1) - y_logical)
+        if P::GATE_SCAN_REVERSED {
+            Some((P::HEIGHT as u16 - 1) - y_logical)
+        } else {
+            Some(y_logical)
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -356,14 +364,14 @@ where
     /// - Y range: RAM row 479 (logical y=0) down to RAM row 0 (logical y=479)
     /// - Counters: start at X=0, Y=479 (logical top-left)
     async fn set_full_window(&mut self) -> Result<(), DisplayError> {
-        let x_end_byte = (BYTES_PER_ROW as u8).saturating_sub(1); // 99
-                                                                  // Both inputs are compile-time constants within valid range; the
-                                                                  // `ok_or` guard satisfies the bounds-checked API without runtime cost.
+        let x_end_byte = (Self::bytes_per_row() as u8).saturating_sub(1); // 99
+                                                                          // Both inputs are compile-time constants within valid range; the
+                                                                          // `ok_or` guard satisfies the bounds-checked API without runtime cost.
         let y_start_ram = Self::y_to_ram(0).ok_or(DisplayError::InvalidCoordinate)?; // 479 = 0x01DF
-                                                                                     // DISPLAY_HEIGHT as u16 - 1 = 479; DISPLAY_HEIGHT = 480 >= 1, no underflow.
+                                                                                     // P::HEIGHT as u16 - 1 = 479; P::HEIGHT = 480 >= 1, no underflow.
         #[allow(clippy::arithmetic_side_effects)]
         let y_end_ram =
-            Self::y_to_ram(DISPLAY_HEIGHT as u16 - 1).ok_or(DisplayError::InvalidCoordinate)?; // 0
+            Self::y_to_ram(P::HEIGHT as u16 - 1).ok_or(DisplayError::InvalidCoordinate)?; // 0
 
         self.set_ram_x_range(0x00, x_end_byte).await?;
         self.set_ram_y_range_raw(y_start_ram, y_end_ram).await?;
@@ -383,23 +391,24 @@ where
         self.send_command(Command::WriteRamBW).await?;
 
         const CHUNK: usize = 256;
+        let fb_len = Self::fb_len();
         let mut offset = 0;
-        while offset < FRAMEBUFFER_SIZE_1BPP {
-            // offset < FRAMEBUFFER_SIZE_1BPP (loop guard), offset + CHUNK then capped
-            // by .min(FRAMEBUFFER_SIZE_1BPP), so end <= FRAMEBUFFER_SIZE_1BPP.
-            // offset + CHUNK: max is FRAMEBUFFER_SIZE_1BPP - 1 + 256 < usize::MAX.
+        while offset < fb_len {
+            // offset < fb_len (loop guard), offset + CHUNK then capped
+            // by .min(fb_len), so end <= fb_len.
+            // offset + CHUNK: max is fb_len - 1 + 256 < usize::MAX.
             #[allow(clippy::arithmetic_side_effects)]
-            let end = (offset + CHUNK).min(FRAMEBUFFER_SIZE_1BPP);
+            let end = (offset + CHUNK).min(fb_len);
             let mut buf = [0u8; CHUNK];
-            // end = (offset + CHUNK).min(FRAMEBUFFER_SIZE_1BPP) >= offset (since CHUNK > 0
-            // and FRAMEBUFFER_SIZE_1BPP > offset), so end - offset >= 0.
+            // end = (offset + CHUNK).min(fb_len) >= offset (since CHUNK > 0
+            // and fb_len > offset), so end - offset >= 0.
             // end <= offset + CHUNK = offset + 256, so len <= 256 = CHUNK.
             #[allow(clippy::arithmetic_side_effects)]
             let len = end - offset;
-            // offset <= end <= FRAMEBUFFER_SIZE_1BPP = len(self.framebuffer): valid slice.
+            // offset <= end <= fb_len = len(self.framebuffer): valid slice.
             // len <= CHUNK = len(buf): valid slice.
             #[allow(clippy::indexing_slicing)]
-            buf[..len].copy_from_slice(&self.framebuffer[offset..end]);
+            buf[..len].copy_from_slice(&self.framebuffer.as_ref()[offset..end]);
             #[allow(clippy::indexing_slicing)]
             self.send_data(&buf[..len]).await?;
             offset = end;
@@ -435,16 +444,23 @@ where
         self.cmd_data(Command::BoosterSoftStart, &[0xAE, 0xC7, 0xC3, 0xC0, 0x80])
             .await?;
 
-        // 5. Driver output: 480 gates (0x01DF), TB=1
-        //    Gate = 479 = 0x01DF → low byte 0xDF, high byte 0x01; GD=0,SM=0,TB=1 → 0x02
-        self.cmd_data(Command::DriverOutputControl, &[0xDF, 0x01, 0x02])
-            .await?;
+        // 5. Driver output: P::HEIGHT - 1 gates (e.g. 480 gates = 0x01DF for
+        //    Gdem0397t81p), TB=1.
+        //    Gate = P::HEIGHT - 1 → low byte, high byte; GD=0,SM=0,TB=1 → 0x02
+        #[allow(clippy::arithmetic_side_effects)]
+        let gates = (P::HEIGHT as u16) - 1; // 479 for 480
+        self.cmd_data(
+            Command::DriverOutputControl,
+            &[(gates & 0xFF) as u8, (gates >> 8) as u8, 0x02],
+        )
+        .await?;
 
         // 6. Border waveform
         self.cmd_data(Command::BorderWaveform, &[0x01]).await?;
 
         // 7. Data entry mode: X+, Y- (matches Y-reversal)
-        self.cmd_data(Command::DataEntryMode, &[0x01]).await?;
+        self.cmd_data(Command::DataEntryMode, &[P::DATA_ENTRY_MODE])
+            .await?;
 
         // 8 & 9. RAM window + counters for full screen
         self.set_full_window().await?;
@@ -465,7 +481,7 @@ where
 // platform::DisplayDriver implementation
 // ---------------------------------------------------------------------------
 
-impl<SPI, DC, RST, BUSY, DELAY> DisplayDriver for Ssd1677<SPI, DC, RST, BUSY, DELAY>
+impl<P: Panel, SPI, DC, RST, BUSY, DELAY> DisplayDriver for Ssd167x<P, SPI, DC, RST, BUSY, DELAY>
 where
     SPI: SpiDevice,
     DC: OutputPin,
@@ -477,21 +493,21 @@ where
 
     fn spec(&self) -> DisplayInfo {
         DisplayInfo {
-            width: DISPLAY_WIDTH,
-            height: DISPLAY_HEIGHT,
+            width: P::WIDTH,
+            height: P::HEIGHT,
         }
     }
 
     /// Copy a framebuffer into the internal buffer and push it to the
     /// controller's SRAM via SPI.
     ///
-    /// `framebuffer` must be exactly [`FRAMEBUFFER_SIZE_1BPP`] bytes packed
-    /// as 1bpp (8 pixels per byte, MSB-first, 1=white, 0=black).
+    /// `framebuffer` must be exactly [`Self::fb_len`] bytes packed as 1bpp
+    /// (8 pixels per byte, MSB-first, 1=white, 0=black).
     async fn update_buffer(&mut self, framebuffer: &[u8]) -> Result<(), Self::DriverError> {
-        if framebuffer.len() != FRAMEBUFFER_SIZE_1BPP {
+        if framebuffer.len() != Self::fb_len() {
             return Err(DisplayError::InvalidBuffer);
         }
-        self.framebuffer.copy_from_slice(framebuffer);
+        self.framebuffer.as_mut().copy_from_slice(framebuffer);
         self.set_full_window().await?;
         self.flush_framebuffer().await
     }
@@ -556,7 +572,7 @@ where
 // DrawTarget — pixel accumulation into the framebuffer
 // ---------------------------------------------------------------------------
 
-impl<SPI, DC, RST, BUSY, DELAY> DrawTarget for Ssd1677<SPI, DC, RST, BUSY, DELAY>
+impl<P: Panel, SPI, DC, RST, BUSY, DELAY> DrawTarget for Ssd167x<P, SPI, DC, RST, BUSY, DELAY>
 where
     SPI: SpiDevice,
     DC: OutputPin,
@@ -578,18 +594,18 @@ where
         for Pixel(point, color) in pixels {
             if point.x < 0
                 || point.y < 0
-                || point.x >= DISPLAY_WIDTH as i32
-                || point.y >= DISPLAY_HEIGHT as i32
+                || point.x >= P::WIDTH as i32
+                || point.y >= P::HEIGHT as i32
             {
                 continue;
             }
             let x = point.x as usize;
             let y = point.y as usize;
-            // Bounds guard above: x < DISPLAY_WIDTH (800), y < DISPLAY_HEIGHT (480).
-            //   y * DISPLAY_WIDTH: max = 479 * 800 = 383200 < usize::MAX.
+            // Bounds guard above: x < P::WIDTH (800), y < P::HEIGHT (480).
+            //   y * P::WIDTH: max = 479 * 800 = 383200 < usize::MAX.
             //   + x: max total = 479 * 800 + 799 = 384399 < usize::MAX.
             #[allow(clippy::arithmetic_side_effects)]
-            let pixel_index = y * DISPLAY_WIDTH as usize + x;
+            let pixel_index = y * P::WIDTH as usize + x;
             let byte_index = pixel_index / 8;
             // pixel_index % 8 is in [0, 7]; 7 - (0..=7) is in [0, 7]. No underflow.
             #[allow(clippy::arithmetic_side_effects)]
@@ -598,18 +614,18 @@ where
             match color {
                 BinaryColor::Off => {
                     // white → set bit
-                    // byte_index = pixel_index / 8 <= (DISPLAY_WIDTH*DISPLAY_HEIGHT - 1) / 8
-                    //   = (800*480 - 1) / 8 = 47999, which is < FRAMEBUFFER_SIZE_1BPP (48000).
+                    // byte_index = pixel_index / 8 <= (P::WIDTH*P::HEIGHT - 1) / 8
+                    //   = (800*480 - 1) / 8 = 47999, which is < Self::fb_len() (48000).
                     #[allow(clippy::indexing_slicing)]
                     {
-                        self.framebuffer[byte_index] |= 1 << bit_shift;
+                        self.framebuffer.as_mut()[byte_index] |= 1 << bit_shift;
                     }
                 }
                 BinaryColor::On => {
                     // black → clear bit (same bound as above).
                     #[allow(clippy::indexing_slicing)]
                     {
-                        self.framebuffer[byte_index] &= !(1 << bit_shift);
+                        self.framebuffer.as_mut()[byte_index] &= !(1 << bit_shift);
                     }
                 }
             }
@@ -618,7 +634,7 @@ where
     }
 }
 
-impl<SPI, DC, RST, BUSY, DELAY> OriginDimensions for Ssd1677<SPI, DC, RST, BUSY, DELAY>
+impl<P: Panel, SPI, DC, RST, BUSY, DELAY> OriginDimensions for Ssd167x<P, SPI, DC, RST, BUSY, DELAY>
 where
     SPI: SpiDevice,
     DC: OutputPin,
@@ -627,7 +643,7 @@ where
     DELAY: DelayNs,
 {
     fn size(&self) -> Size {
-        Size::new(DISPLAY_WIDTH, DISPLAY_HEIGHT)
+        Size::new(P::WIDTH, P::HEIGHT)
     }
 }
 
@@ -635,7 +651,7 @@ where
 // EinkDisplay
 // ---------------------------------------------------------------------------
 
-impl<SPI, DC, RST, BUSY, DELAY> EinkDisplay for Ssd1677<SPI, DC, RST, BUSY, DELAY>
+impl<P: Panel, SPI, DC, RST, BUSY, DELAY> EinkDisplay for Ssd167x<P, SPI, DC, RST, BUSY, DELAY>
 where
     SPI: SpiDevice,
     DC: OutputPin,
@@ -717,12 +733,14 @@ mod tests {
     };
     use embedded_hal_mock::eh1::spi::{Mock as SpiMock, Transaction as SpiTransaction};
 
+    use crate::panel::{mono_len, Gdem0397t81p, Panel};
+
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 
     /// Alias type for test driver instances.
-    type TestDriver = Ssd1677<SpiMock<u8>, PinMock, PinMock, PinMock, NoopDelay>;
+    type TestDriver = Ssd167x<Gdem0397t81p, SpiMock<u8>, PinMock, PinMock, PinMock, NoopDelay>;
 
     /// Encoded `cmd` byte for SPI write expectation.
     fn cmd_byte(c: Command) -> u8 {
@@ -816,7 +834,7 @@ mod tests {
     #[allow(clippy::similar_names)]
     fn test_set_window_coordinates() {
         // Full-screen X byte range: 0..=99 (800/8-1=99)
-        let x_end_byte = (BYTES_PER_ROW as u8).saturating_sub(1);
+        let x_end_byte = (TestDriver::bytes_per_row() as u8).saturating_sub(1);
         assert_eq!(x_end_byte, 99, "800/8 - 1 = 99");
 
         // X range data: [x_start_L, x_start_H, x_end_L, x_end_H]
@@ -827,7 +845,7 @@ mod tests {
         //   y_start_ram = 479 = 0x01DF  → [0xDF, 0x01]
         //   y_end_ram   = 0             → [0x00, 0x00]
         let y_start_ram = TestDriver::y_to_ram(0).unwrap(); // 479
-        let y_end_ram = TestDriver::y_to_ram(DISPLAY_HEIGHT as u16 - 1).unwrap(); // 0
+        let y_end_ram = TestDriver::y_to_ram(Gdem0397t81p::HEIGHT as u16 - 1).unwrap(); // 0
         assert_eq!(y_start_ram, 479);
         assert_eq!(y_end_ram, 0);
 
@@ -885,7 +903,7 @@ mod tests {
         let mut rst = idle_pin();
         let mut busy = idle_pin();
 
-        let mut drv = Ssd1677::new(
+        let mut drv = Ssd167x::<Gdem0397t81p, _, _, _, _, _>::new(
             spi.clone(),
             dc.clone(),
             rst.clone(),
@@ -931,7 +949,7 @@ mod tests {
         let mut rst_handle = idle_pin();
         let mut busy_handle = busy.clone();
 
-        let mut drv = Ssd1677::new(
+        let mut drv = Ssd167x::<Gdem0397t81p, _, _, _, _, _>::new(
             spi_handle.clone(),
             dc_handle.clone(),
             rst_handle.clone(),
@@ -983,7 +1001,7 @@ mod tests {
         let mut rst_h = idle_pin();
         let mut busy_h = idle_pin();
 
-        let mut drv = Ssd1677::new(
+        let mut drv = Ssd167x::<Gdem0397t81p, _, _, _, _, _>::new(
             spi_h.clone(),
             dc_h.clone(),
             rst_h.clone(),
@@ -993,7 +1011,8 @@ mod tests {
 
         // Framebuffer starts at all-white (0xFF)
         assert_eq!(
-            drv.framebuffer[0], 0xFF,
+            drv.framebuffer.as_ref()[0],
+            0xFF,
             "framebuffer should be initialised to 0xFF (all white)"
         );
 
@@ -1003,13 +1022,13 @@ mod tests {
 
         // Bit 7 of byte 0 should now be 0 (black)
         assert_eq!(
-            drv.framebuffer[0] & 0x80,
+            drv.framebuffer.as_ref()[0] & 0x80,
             0,
             "pixel (0,0) black → bit 7 of byte 0 must be 0"
         );
         // Remaining 7 bits of byte 0 should still be white
         assert_eq!(
-            drv.framebuffer[0] & 0x7F,
+            drv.framebuffer.as_ref()[0] & 0x7F,
             0x7F,
             "other 7 bits of byte 0 must remain white"
         );
@@ -1018,7 +1037,8 @@ mod tests {
         drv.draw_iter(core::iter::once(Pixel(Point::new(0, 0), BinaryColor::Off)))
             .unwrap();
         assert_eq!(
-            drv.framebuffer[0], 0xFF,
+            drv.framebuffer.as_ref()[0],
+            0xFF,
             "after drawing white at (0,0), byte 0 must return to 0xFF"
         );
 
@@ -1026,7 +1046,7 @@ mod tests {
         drv.draw_iter(core::iter::once(Pixel(Point::new(7, 0), BinaryColor::On)))
             .unwrap();
         assert_eq!(
-            drv.framebuffer[0] & 0x01,
+            drv.framebuffer.as_ref()[0] & 0x01,
             0,
             "pixel (7,0) black → bit 0 of byte 0 must be 0"
         );
@@ -1035,7 +1055,7 @@ mod tests {
         drv.draw_iter(core::iter::once(Pixel(Point::new(8, 0), BinaryColor::On)))
             .unwrap();
         assert_eq!(
-            drv.framebuffer[1] & 0x80,
+            drv.framebuffer.as_ref()[1] & 0x80,
             0,
             "pixel (8,0) black → bit 7 of byte 1 must be 0"
         );
@@ -1151,7 +1171,7 @@ mod tests {
         let mut rst = rst_reset_sequence();
         let mut busy = PinMock::new(&busy_expectations);
 
-        let mut drv = Ssd1677::new(
+        let mut drv = Ssd167x::<Gdem0397t81p, _, _, _, _, _>::new(
             spi.clone(),
             dc.clone(),
             rst.clone(),
@@ -1191,11 +1211,8 @@ mod tests {
     #[test]
     fn test_framebuffer_size() {
         // 1bpp: 800×480 / 8 = 48 000 bytes
-        assert_eq!(
-            FRAMEBUFFER_SIZE_1BPP, 48_000,
-            "1bpp framebuffer must be 48 000 bytes"
-        );
-        assert_eq!(BYTES_PER_ROW, 100, "bytes per row must be 100 (800/8)");
+        assert_eq!(mono_len(Gdem0397t81p::WIDTH, Gdem0397t81p::HEIGHT), 48_000);
+        assert_eq!((Gdem0397t81p::WIDTH as usize) / 8, 100);
     }
 
     // -----------------------------------------------------------------------
@@ -1237,7 +1254,7 @@ mod tests {
         let mut rst_h = idle_pin();
         let mut busy_h = idle_pin();
 
-        let drv = Ssd1677::new(
+        let drv = Ssd167x::<Gdem0397t81p, _, _, _, _, _>::new(
             spi_h.clone(),
             dc_h.clone(),
             rst_h.clone(),
@@ -1269,7 +1286,7 @@ mod tests {
         let mut rst_h = idle_pin();
         let mut busy_h = idle_pin();
 
-        let mut drv = Ssd1677::new(
+        let mut drv = Ssd167x::<Gdem0397t81p, _, _, _, _, _>::new(
             spi_h.clone(),
             dc_h.clone(),
             rst_h.clone(),
@@ -1292,7 +1309,7 @@ mod tests {
 
         // Framebuffer must still be all-white (no valid pixel written)
         assert!(
-            drv.framebuffer.iter().all(|&b| b == 0xFF),
+            drv.framebuffer.as_ref().iter().all(|&b| b == 0xFF),
             "out-of-bounds pixels must not modify framebuffer"
         );
 
@@ -1313,7 +1330,7 @@ mod tests {
         let mut rst_h = idle_pin();
         let mut busy_h = idle_pin();
 
-        let mut drv = Ssd1677::new(
+        let mut drv = Ssd167x::<Gdem0397t81p, _, _, _, _, _>::new(
             spi_h.clone(),
             dc_h.clone(),
             rst_h.clone(),
@@ -1359,7 +1376,7 @@ mod tests {
         let mut rst_handle = idle_pin();
         let mut busy_handle = PinMock::new(&busy_txns);
 
-        let mut drv = Ssd1677::new(
+        let mut drv = Ssd167x::<Gdem0397t81p, _, _, _, _, _>::new(
             spi_handle.clone(),
             dc_handle.clone(),
             rst_handle.clone(),
@@ -1384,7 +1401,7 @@ mod tests {
     // Test: y_to_ram out-of-bounds returns None (FAILING — see Step 3 comment)
     // -----------------------------------------------------------------------
 
-    /// `test_y_to_ram_out_of_bounds` — `y_to_ram` must return `None` for y >= DISPLAY_HEIGHT.
+    /// `test_y_to_ram_out_of_bounds` — `y_to_ram` must return `None` for y >= `Gdem0397t81p::HEIGHT`.
     ///
     /// **Expected failure mode (before fix):** `y_to_ram` currently returns `u16`,
     /// not `Option<u16>`, so this test will not compile until the signature is changed.
@@ -1392,9 +1409,9 @@ mod tests {
     fn test_y_to_ram_out_of_bounds() {
         // One past the last valid row — must return None.
         assert_eq!(
-            TestDriver::y_to_ram(DISPLAY_HEIGHT as u16),
+            TestDriver::y_to_ram(Gdem0397t81p::HEIGHT as u16),
             None,
-            "y = DISPLAY_HEIGHT (480) is out-of-bounds and must return None"
+            "y = Gdem0397t81p::HEIGHT (480) is out-of-bounds and must return None"
         );
         // Last valid row — must return Some(0).
         assert_eq!(
@@ -1434,7 +1451,7 @@ mod tests {
         let mut rst_handle = idle_pin();
         let mut busy_handle = PinMock::new(&busy_txns);
 
-        let mut drv = Ssd1677::new(
+        let mut drv = Ssd167x::<Gdem0397t81p, _, _, _, _, _>::new(
             spi_handle.clone(),
             dc_handle.clone(),
             rst_handle.clone(),
@@ -1466,7 +1483,7 @@ mod tests {
         let mut rst_h = idle_pin();
         let mut busy_h = idle_pin();
 
-        let mut drv = Ssd1677::new(
+        let mut drv = Ssd167x::<Gdem0397t81p, _, _, _, _, _>::new(
             spi_h.clone(),
             dc_h.clone(),
             rst_h.clone(),
