@@ -197,11 +197,16 @@ fn mount_sd(spi: DevSpiBus, cs: Output<'static>) -> Option<&'static DevVolumeMgr
 /// the card — the Rockbox `rockbox-info.txt` pattern, no USB protocol needed.
 ///
 /// Non-fatal by design: any failure is logged and the board boots on (identity
-/// on the card must never block playback). The file is bounded by
-/// `identity::DEVICE_FILE_RESERVE_BYTES`; a full-card write failure is caught
-/// here. A hard pre-write free-space gate (reserve enforcement) needs a
+/// on the card must never block playback). The rendered JSON is bounded by
+/// `identity::DEVICE_JSON_BUF` (the render buffer); a too-small render or a
+/// full-card write/close failure is caught here. A hard pre-write free-space gate
+/// (reserve enforcement against `identity::DEVICE_FILE_RESERVE_BYTES`) needs a
 /// storage-fat32 enhancement and is deferred with the Player import flow — see
 /// docs/superpowers/specs/2026-12-17-usb-device-identity-design.md.
+///
+/// The `firmware` field reports `dap-core`'s version — the identity/version
+/// source of truth this crate is built against — not the board binary's crate
+/// version (both are `0.1.0` today).
 ///
 /// Runs BEFORE `SdStorage` takes volume 0 (embedded-sdmmc won't open a volume
 /// twice): it opens, writes, and closes its own volume handle so the storage
@@ -216,7 +221,7 @@ fn write_device_json(vm: &'static DevVolumeMgr) {
         identity::serial_from_uid(&uid),
     );
     let ver = identity::FirmwareVersion::current();
-    let mut json = heapless::String::<512>::new();
+    let mut json = heapless::String::<{ identity::DEVICE_JSON_BUF }>::new();
     if identity::device_json(&id, &ver, &mut json).is_err() {
         obs::warn!("identity: device.json exceeded buffer; not written");
         return;
@@ -237,16 +242,25 @@ fn write_device_json(vm: &'static DevVolumeMgr) {
         Mode::ReadWriteCreateOrTruncate,
     ) {
         Ok(file) => {
-            if vm.write(file, json.as_bytes()).is_err() {
-                obs::warn!("identity: device.json write failed (card full or read-only?)");
-            } else {
-                obs::info!(
+            // embedded-sdmmc commits the directory entry (file length) on
+            // close_file, so a `write` Ok alone does NOT mean the data+metadata
+            // reached the card. Report success only after BOTH write and close
+            // succeed — otherwise a failed flush would be logged as "wrote".
+            let wrote = vm.write(file, json.as_bytes());
+            let closed = vm.close_file(file);
+            match (wrote, closed) {
+                (Ok(()), Ok(())) => obs::info!(
                     "identity: wrote {=str} ({=usize} B)",
                     identity::DEVICE_JSON_PATH,
                     json.len()
-                );
+                ),
+                (Err(_), _) => {
+                    obs::warn!("identity: device.json write failed (card full or read-only?)")
+                }
+                (Ok(()), Err(_)) => {
+                    obs::warn!("identity: device.json not committed (close/flush failed)")
+                }
             }
-            let _ = vm.close_file(file);
         }
         Err(_) => obs::warn!("identity: could not create device.json at the FAT root"),
     }
