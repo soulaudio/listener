@@ -76,6 +76,16 @@ pub enum Msg {
     /// the "no hardcoded display strings" rule has no exception to carve out and
     /// the one place to change the wordmark is this table.
     BrandWordmark,
+
+    // --- Healthcheck / boot failure (see `crate::screens::health`) ---
+    /// Headline when the boot doctor reports a **failed** check.
+    HealthNeedsAttention,
+    /// Headline when the boot doctor reports only **degraded** checks.
+    HealthLimitedFeatures,
+    /// Label preceding the on-screen diagnostic code.
+    HealthDiagnosticCode,
+    /// Directs the user to the companion app to analyze further.
+    HealthOpenPlayer,
 }
 
 /// Every `Msg`, for the completeness fitness test. Keep in sync with [`Msg`] —
@@ -91,6 +101,10 @@ pub const ALL_MESSAGES: &[Msg] = &[
     Msg::Settings,
     Msg::NothingPlaying,
     Msg::BrandWordmark,
+    Msg::HealthNeedsAttention,
+    Msg::HealthLimitedFeatures,
+    Msg::HealthDiagnosticCode,
+    Msg::HealthOpenPlayer,
 ];
 
 /// Every supported [`Lang`], for completeness tests and a future language picker.
@@ -114,6 +128,10 @@ pub const fn text(lang: Lang, m: Msg) -> &'static str {
         (Lang::En, Msg::NothingPlaying) => "Nothing playing",
         // Brand name — intentionally identical across languages (see `BrandWordmark`).
         (Lang::En, Msg::BrandWordmark) => "SOUL AUDIO",
+        (Lang::En, Msg::HealthNeedsAttention) => "Something needs attention",
+        (Lang::En, Msg::HealthLimitedFeatures) => "Starting with limited features",
+        (Lang::En, Msg::HealthDiagnosticCode) => "Diagnostic code",
+        (Lang::En, Msg::HealthOpenPlayer) => "Open Soul Audio Player to diagnose",
     }
 }
 
