@@ -122,7 +122,17 @@ async fn usb_task(mut device: UsbDevice<'static, UsbDriver>) -> ! {
 type MscEpIn = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointIn;
 type MscEpOut = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointOut;
 
+/// Live device status the vendor control handler (#105) reports to the player.
+/// USB enumerates before the SD mounts, so the handler reads these atomics rather
+/// than capturing state at build time; `main` updates them after `mount_sd`.
+static DEV_SD_PRESENT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static DEV_SD_MOUNTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static DEV_MSC_ACTIVE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static DEV_FS_ERROR: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static DEV_BLOCK_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 static MSC_CONTROL: StaticCell<MscControl> = StaticCell::new();
+static VENDOR_CONTROL: StaticCell<VendorControl> = StaticCell::new();
 
 /// Handles the two MSC class control requests on the mass-storage interface:
 /// **GET MAX LUN** (bRequest 0xFE → report one logical unit) and **Bulk-Only
@@ -163,6 +173,110 @@ impl embassy_usb::Handler for MscControl {
             return Some(OutResponse::Accepted);
         }
         None
+    }
+}
+
+/// Answers the player's vendor control-IN requests on the WinUSB vendor interface
+/// (#105): protocol version, device identity, storage, and diagnostics, serialized
+/// with the shared `soul_usb_protocol` types. Pure reads of compile-time identity
+/// and the live `DEV_*` status atomics, so it stays fast enough for the control
+/// pipe. The command codes (0x10+) sit clear of the MS-OS (0x01) and WebUSB (0x02)
+/// device-level vendor requests embassy answers.
+struct VendorControl {
+    iface: u8,
+}
+impl embassy_usb::Handler for VendorControl {
+    fn control_in<'a>(
+        &'a mut self,
+        req: embassy_usb::control::Request,
+        buf: &'a mut [u8],
+    ) -> Option<embassy_usb::control::InResponse<'a>> {
+        use embassy_usb::control::{InResponse, Recipient, RequestType};
+        if req.request_type != RequestType::Vendor
+            || req.recipient != Recipient::Interface
+            || req.index as u8 != self.iface
+        {
+            return None;
+        }
+        let cmd = soul_usb_protocol::Command::from_u8(req.request)?;
+        // One scratch big enough for the largest response (DeviceInfo, 23 bytes).
+        let mut scratch = [0u8; 32];
+        let n = match cmd {
+            soul_usb_protocol::Command::ProtocolVersion => {
+                let b = soul_usb_protocol::protocol_version_bytes();
+                scratch[..b.len()].copy_from_slice(&b);
+                b.len()
+            }
+            soul_usb_protocol::Command::DeviceInfo => {
+                let b = device_info().to_bytes();
+                scratch[..b.len()].copy_from_slice(&b);
+                b.len()
+            }
+            soul_usb_protocol::Command::Storage => {
+                let b = storage_status().to_bytes();
+                scratch[..b.len()].copy_from_slice(&b);
+                b.len()
+            }
+            soul_usb_protocol::Command::Status => {
+                let b = health_status().to_bytes();
+                scratch[..b.len()].copy_from_slice(&b);
+                b.len()
+            }
+        };
+        if buf.len() < n {
+            return None;
+        }
+        buf[..n].copy_from_slice(&scratch[..n]);
+        Some(InResponse::Accepted(&buf[..n]))
+    }
+}
+
+/// The device-identity response (#105): firmware semver + git provenance from
+/// `dap_core::identity`, the model, and the protocol version.
+fn device_info() -> soul_usb_protocol::DeviceInfo {
+    use dap_core::identity;
+    let v = identity::FirmwareVersion::current();
+    let (fw_major, fw_minor, fw_patch) = identity::semver_triple();
+    let mut git_short = [0u8; soul_usb_protocol::GIT_SHORT_LEN];
+    if let Some(sha) = v.git_sha {
+        let bytes = sha.as_bytes();
+        let n = bytes.len().min(soul_usb_protocol::GIT_SHORT_LEN);
+        git_short[..n].copy_from_slice(&bytes[..n]);
+    }
+    soul_usb_protocol::DeviceInfo {
+        protocol_version: soul_usb_protocol::PROTOCOL_VERSION,
+        fw_major,
+        fw_minor,
+        fw_patch,
+        fw_dirty: v.git_dirty,
+        model: soul_usb_protocol::Model::Listener,
+        hw_rev: 0,
+        git_short,
+    }
+}
+
+/// The storage response (#105): presence + total from the live block count. Free
+/// space needs a FAT scan the control pipe cannot afford, so it is reported
+/// unknown ([`soul_usb_protocol::Storage::FREE_UNKNOWN`]) until a cached
+/// computation lands (a later refinement).
+fn storage_status() -> soul_usb_protocol::Storage {
+    use core::sync::atomic::Ordering::Relaxed;
+    let blocks = DEV_BLOCK_COUNT.load(Relaxed) as u64;
+    soul_usb_protocol::Storage {
+        present: DEV_SD_PRESENT.load(Relaxed),
+        total_bytes: blocks * msc_scsi::BLOCK_SIZE as u64,
+        free_bytes: soul_usb_protocol::Storage::FREE_UNKNOWN,
+    }
+}
+
+/// The diagnostics response (#105), read from the live `DEV_*` status atomics.
+fn health_status() -> soul_usb_protocol::Status {
+    use core::sync::atomic::Ordering::Relaxed;
+    soul_usb_protocol::Status {
+        sd_present: DEV_SD_PRESENT.load(Relaxed),
+        sd_mounted: DEV_SD_MOUNTED.load(Relaxed),
+        usb_mass_storage_active: DEV_MSC_ACTIVE.load(Relaxed),
+        filesystem_error: DEV_FS_ERROR.load(Relaxed),
     }
 }
 
@@ -356,16 +470,18 @@ fn start_usb(
     // (MSOS_VENDOR_CODE) automatically; there is no landing-page URL handler (the
     // player connects via `requestDevice`, which needs only the BOS capability).
     builder.msos_descriptor(windows_version::WIN8_1, MSOS_VENDOR_CODE);
-    {
+    let vendor_iface = {
         let mut func = builder.function(0xFF, 0x00, 0x00);
         func.msos_feature(msos::CompatibleIdFeatureDescriptor::new("WINUSB", ""));
         let mut iface = func.interface();
+        let num = iface.interface_number().0;
         let mut alt = iface.alt_setting(0xFF, 0x00, 0x00, None);
         alt.bos_capability(
             embassy_usb::descriptor::capability_type::PLATFORM,
             &WEBUSB_BOS_CAP,
         );
-    }
+        num
+    };
 
     // --- Mass Storage interface (#102) -----------------------------------
     // A second function: USB Mass Storage, SCSI transparent command set,
@@ -385,6 +501,11 @@ fn start_usb(
     // Register the MSC class control handler (GET MAX LUN / reset) — required for
     // the host to bring the disk online.
     builder.handler(MSC_CONTROL.init(MscControl { iface: msc_iface }));
+    // Register the vendor control handler (#105): the player's version / storage /
+    // diagnostics requests on the WinUSB vendor interface.
+    builder.handler(VENDOR_CONTROL.init(VendorControl {
+        iface: vendor_iface,
+    }));
 
     let device = builder.build();
     // embassy-executor 0.10: calling the task fn claims a pool slot and returns
@@ -965,8 +1086,18 @@ async fn main(spawner: Spawner) {
     // `vm.device()`. Read-only in Phase 1a (so interleaving with the App's FAT
     // reads is corruption-safe); Phase 1b adds writes + the single-owner handoff.
     let msc_blocks = vm.device(|dev| dev.num_blocks()).map(|c| c.0).unwrap_or(0);
+    // Publish live status to the vendor control handler (#105) now the card is up.
+    {
+        use core::sync::atomic::Ordering::Relaxed;
+        DEV_SD_PRESENT.store(true, Relaxed);
+        DEV_SD_MOUNTED.store(true, Relaxed);
+        DEV_BLOCK_COUNT.store(msc_blocks, Relaxed);
+    }
     match msc_task(msc_in, msc_out, vm, msc_blocks) {
-        Ok(token) => spawner.spawn(token),
+        Ok(token) => {
+            spawner.spawn(token);
+            DEV_MSC_ACTIVE.store(true, core::sync::atomic::Ordering::Relaxed);
+        }
         Err(_) => obs::error!("msc: task pool exhausted; mass storage not started"),
     }
 

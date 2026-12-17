@@ -29,6 +29,7 @@ hardware = ["dep:embassy-executor", "dep:embassy-time", "dep:embassy-stm32",
             "dep:soul-audio-core", "dep:static_cell", "dep:dap-core", "dep:dap-hw-spec",
             "dep:embedded-sdmmc", "dep:embedded-hal-bus", "dep:embedded-hal", "dep:storage-fat32",
             "dep:heapless", "dep:embassy-usb", "dep:msc-scsi", "msc-scsi/defmt",
+            "dep:soul-usb-protocol",
             "dap-core/defmt", "storage-fat32/defmt"]
 
 [[bin]]
@@ -111,6 +112,9 @@ embassy-usb = { version = "0.6", default-features = false, optional = true }
 # The host-testable USB mass-storage SCSI/BOT core (#102): this board owns the
 # bulk endpoints + the SD BlockDevice and pumps bytes through it.
 msc-scsi = { path = "../msc-scsi", optional = true }
+# The host-testable device vendor USB protocol (#105): the firmware answers the
+# player's version/storage/diagnostics control requests with these shared types.
+soul-usb-protocol = { path = "../usb-protocol", optional = true }
 
 # cortex-m and cortex-m-rt are link-time dependencies (the reset vector / entry
 # point via #[cortex_m_rt::entry], and the critical-section-single-core impl) —

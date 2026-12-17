@@ -95,6 +95,19 @@ pub fn bcd_device_current() -> u16 {
     bcd_device_from_semver(major, minor)
 }
 
+/// This build's semver as `(major, minor, patch)`, parsed from the cargo env (the
+/// same source [`bcd_device_current`] reads). A malformed component falls back to
+/// 0 rather than panicking. Unlike `bcdDevice`, this carries the full patch and a
+/// wider range, for the device-info the player reads over the vendor protocol.
+pub fn semver_triple() -> (u16, u16, u16) {
+    let parse = |s: &str| s.parse::<u16>().unwrap_or(0);
+    (
+        parse(env!("CARGO_PKG_VERSION_MAJOR")),
+        parse(env!("CARGO_PKG_VERSION_MINOR")),
+        parse(env!("CARGO_PKG_VERSION_PATCH")),
+    )
+}
+
 /// Bytes in the STM32 device UID (96-bit = 12 bytes).
 pub const UID_BYTES: usize = 12;
 /// Serial length in chars: two uppercase-hex chars per UID byte.
@@ -299,6 +312,15 @@ mod tests {
     #[test]
     fn current_version_is_the_crate_semver() {
         assert_eq!(FirmwareVersion::current().semver, env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn semver_triple_feeds_the_same_bcd_device() {
+        let (major, minor, _patch) = semver_triple();
+        assert_eq!(
+            bcd_device_current(),
+            bcd_device_from_semver(major as u8, minor as u8)
+        );
     }
 
     #[test]
