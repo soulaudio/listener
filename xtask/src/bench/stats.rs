@@ -60,9 +60,11 @@ pub fn summarize(mode: &str, samples: &[u64], busy: bool) -> Measurement {
     let speedup = stock.map(|st| st / median.max(1.0));
     // Pass = meets the latency target (if any). Physics-bound modes (no target) pass
     // iff they land in a sane band and BUSY asserted — the floor_reason documents why.
+    // The full band spans a measured B/W GC (~1 s on WS37_1GRAY) up to a 4-gray GC
+    // (~2.2 s), catching a cut-short (<600 ms) or a runaway (>2.5 s).
     let pass = match target {
         Some(t) => busy && median <= t,
-        None => busy && (1500.0..=3500.0).contains(&median),
+        None => busy && (600.0..=2500.0).contains(&median),
     };
     Measurement {
         mode: mode.to_string(),

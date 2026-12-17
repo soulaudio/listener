@@ -305,9 +305,12 @@ fn selftest() -> Result<()> {
         fails.push(format!("clock off by {clock_err:.1} ms (>5)"));
     }
     for (mode, med) in &runs[0] {
+        // Physics-plausibility bands (harness trust = not cut-short, not runaway) —
+        // deliberately wide; the ≥4× optimization targets live in `stats::baseline`,
+        // not here. Measured stock WS37_1GRAY: full ~1059, fast ~856, partial ~526 ms.
         let band = match mode.as_str() {
-            "full" => (1500.0, 3500.0),
-            "fast" | "partial_full" => (40.0, 600.0),
+            "full" => (600.0, 2500.0),
+            "fast" | "partial_full" => (40.0, 1500.0),
             _ => continue,
         };
         if !(band.0..=band.1).contains(med) {
