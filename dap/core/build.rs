@@ -30,9 +30,12 @@ fn main() {
     if let Some(desc) = git(&["describe", "--tags", "--always", "--dirty"]) {
         println!("cargo:rustc-env=VERGEN_GIT_DESCRIBE={desc}");
     }
-    // Dirty flag: any staged/unstaged change makes `git status --porcelain`
-    // non-empty. Absent git ⇒ treat as clean ("false").
-    let dirty = git(&["status", "--porcelain"]).is_some();
+    // Dirty flag: any staged/unstaged change to a TRACKED file makes
+    // `git status --porcelain` non-empty. `--untracked-files=no` so this matches
+    // `git describe --dirty` (which ignores untracked files) — otherwise a stray
+    // untracked file reports git_dirty=true while git_describe shows clean, i.e.
+    // contradictory provenance in the same device.json. Absent git ⇒ clean.
+    let dirty = git(&["status", "--porcelain", "--untracked-files=no"]).is_some();
     println!("cargo:rustc-env=VERGEN_GIT_DIRTY={dirty}");
     // Build-provenance timestamp: the committer ISO-8601 date of HEAD. Using the
     // commit date (not wall-clock) keeps the value reproducible across rebuilds of
