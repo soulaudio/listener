@@ -453,10 +453,17 @@ impl<
         } else {
             // Every non-NowPlaying screen renders the sidebar menu for now (the per-axis
             // browse lists are a follow-up); the active tab is the current route.
+            // Idle (no track title yet) shows the localized "nothing playing" label
+            // rather than a blank strip; a real title passes through unchanged.
+            let now_playing: &str = if title.is_empty() {
+                crate::i18n::t(crate::i18n::Msg::NothingPlaying)
+            } else {
+                &title
+            };
             let view = MenuView {
                 selected: self.ui_cursor,
                 active_tab: screen.active_tab(),
-                now_playing: &title,
+                now_playing,
                 playing,
             };
             menu::render(&mut tracker, &view)?;
