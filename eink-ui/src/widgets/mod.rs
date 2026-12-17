@@ -1,12 +1,14 @@
 //! The widget library. Leaves: [`Text`], [`Container`], [`Spacer`],
-//! [`ProgressBar`], [`Button`]. Flexbox containers: [`Flex`] (via [`row`] /
-//! [`col`]) and [`Stack`]. The browse primitive: [`List`]. `Icon` and an
-//! `alloc`-gated owned-text `Label` follow in a later phase.
+//! [`ProgressBar`], [`Button`], [`Icon`] (vector glyphs), and [`Image`] (the one
+//! raster leaf, for baked artwork). Flexbox containers: [`Flex`] (via [`row`] /
+//! [`col`]) and [`Stack`]. The browse primitive: [`List`]. An `alloc`-gated
+//! owned-text `Label` follows in a later phase.
 
 mod button;
 mod container;
 mod flex;
 mod icon;
+mod image;
 mod list;
 mod progress;
 mod spacer;
@@ -17,6 +19,7 @@ pub use button::Button;
 pub use container::Container;
 pub use flex::{col, row, Flex};
 pub use icon::{Glyph, Icon};
+pub use image::Image;
 pub use list::List;
 pub use progress::ProgressBar;
 pub use spacer::Spacer;
