@@ -177,8 +177,13 @@ impl UsbIdentity {
     }
 }
 
-/// 8.3-safe FAT root filename for the identity file (desktop-readable over MSC).
-pub const DEVICE_JSON_PATH: &str = "DEVICE.JSON";
+/// FAT root filename for the identity file. The **content is JSON**; the name is
+/// 8.3 `DEVICE.JSN` (not `device.json`) because `embedded-sdmmc` 0.10 writes only
+/// 8.3 short names — a 4-char `.json` extension is rejected (`NameTooLong`) and
+/// the crate has no long-filename *write* support. Renaming to `device.json`
+/// awaits an LFN-write path (tracked with the storage follow-ups). Pinned 8.3 by
+/// `usb_identity.rs`.
+pub const DEVICE_JSON_PATH: &str = "DEVICE.JSN";
 /// device.json schema version; bump on any field-shape change (the golden in
 /// `usb_identity.rs` pins the shape, so a change there is a deliberate act).
 pub const DEVICE_FILE_SCHEMA: u32 = 1;
