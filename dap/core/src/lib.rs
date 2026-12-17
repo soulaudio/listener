@@ -14,6 +14,7 @@ pub mod audio;
 pub mod display;
 pub mod doctor;
 pub mod firmware;
+pub mod i18n;
 pub mod nav;
 pub mod obs;
 pub mod ports;

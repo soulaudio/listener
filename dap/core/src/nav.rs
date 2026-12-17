@@ -68,19 +68,29 @@ impl Screen {
         Screen::Tracks,
     ];
 
-    /// Short label for the sidebar / headers.
+    /// The [`Msg`](crate::i18n::Msg) for this screen's sidebar/header label — a pure
+    /// `Screen -> Msg` mapping, so `nav` stays free of display strings (they live in
+    /// `i18n`). Detail sub-routes share their parent tab's label.
+    #[must_use]
+    pub fn label_msg(self) -> crate::i18n::Msg {
+        use crate::i18n::Msg;
+        match self {
+            Screen::Home => Msg::Home,
+            Screen::Albums | Screen::Album => Msg::Albums,
+            Screen::Artists | Screen::Artist => Msg::Artists,
+            Screen::Playlists | Screen::Playlist => Msg::Playlists,
+            Screen::Genres | Screen::Genre => Msg::Genres,
+            Screen::Tracks => Msg::Tracks,
+            Screen::NowPlaying => Msg::NowPlaying,
+            Screen::Settings => Msg::Settings,
+        }
+    }
+
+    /// Short, localized label for the sidebar / headers — the display string for
+    /// [`label_msg`](Self::label_msg) in the current language (via [`crate::i18n::t`]).
     #[must_use]
     pub fn label(self) -> &'static str {
-        match self {
-            Screen::Home => "Home",
-            Screen::Albums | Screen::Album => "Albums",
-            Screen::Artists | Screen::Artist => "Artists",
-            Screen::Playlists | Screen::Playlist => "Playlists",
-            Screen::Genres | Screen::Genre => "Genres",
-            Screen::Tracks => "Tracks",
-            Screen::NowPlaying => "Now Playing",
-            Screen::Settings => "Settings",
-        }
+        crate::i18n::t(self.label_msg())
     }
 
     /// Which sidebar tab this screen lights up — a detail sub-route lights its parent

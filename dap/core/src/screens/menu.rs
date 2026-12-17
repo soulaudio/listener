@@ -16,6 +16,7 @@ use eink_ui::{col, row, Glyph, Icon, List, Role, Space, Spacer, Text, TextScale,
 use embedded_graphics::prelude::*;
 
 use crate::display::{DisplayError, Gray4};
+use crate::i18n::{self, Msg};
 use crate::nav::Screen;
 
 /// Everything [`render`] needs to draw one frame of the menu. Built by the caller
@@ -85,7 +86,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
     };
 
     let screen = col((
-        Text::new("SOUL AUDIO")
+        Text::new(i18n::t(Msg::BrandWordmark))
             .scale(TextScale::Caption)
             .role(Role::Muted),
         menu,
