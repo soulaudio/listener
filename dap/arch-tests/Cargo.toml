@@ -27,3 +27,6 @@ dap-core = { path = "../core" }
 # `Display` port is `DrawTarget<Color = Gray4> + EinkRefresh`). Same version
 # dap-sim already pins (dap/sim/Cargo.toml).
 embedded-graphics = "0.8.1"
+# usb_identity.rs builds the device.json into the same bounded string the board
+# uses. Matches dap-core's heapless pin.
+heapless = { version = "0.9", default-features = false }

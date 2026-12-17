@@ -28,6 +28,7 @@ hardware = ["dep:embassy-executor", "dep:embassy-time", "dep:embassy-stm32",
             "dep:cortex-m-rt", "dep:cortex-m", "dep:defmt", "dep:defmt-rtt", "dep:panic-probe",
             "dep:soul-audio-core", "dep:static_cell", "dep:dap-core", "dep:dap-hw-spec",
             "dep:embedded-sdmmc", "dep:embedded-hal-bus", "dep:embedded-hal", "dep:storage-fat32",
+            "dep:heapless", "dep:embassy-usb", "dep:msc-scsi", "msc-scsi/defmt",
             "dap-core/defmt", "storage-fat32/defmt"]
 
 [[bin]]
@@ -98,6 +99,18 @@ embedded-hal     = { version = "1.0", optional = true }
 # REUSED file logic. The board only supplies the concrete SPI block device above; the
 # production board swaps that and keeps this unchanged.
 storage-fat32 = { path = "../storage-fat32", optional = true }
+# Bounded (no-alloc) string for composing device.json on the stack before the SD
+# write. Matches dap-core's heapless pin; already in this workspace's lock.
+heapless = { version = "0.9", default-features = false, optional = true }
+# USB device stack (#100): enumerate as "Soul Audio Listener" over CN13 (OTG-FS,
+# PA11/PA12). 0.6 is the newest release that depends on embassy-usb-driver ^0.2
+# (matching the 0.2.2 embassy-stm32 0.6 provides); 0.7 needs driver 0.3. The
+# device descriptor is built from dap_core::identity. `msos`/`control` support the
+# WinUSB + WebUSB descriptors (Step B).
+embassy-usb = { version = "0.6", default-features = false, optional = true }
+# The host-testable USB mass-storage SCSI/BOT core (#102): this board owns the
+# bulk endpoints + the SD BlockDevice and pumps bytes through it.
+msc-scsi = { path = "../msc-scsi", optional = true }
 
 # cortex-m and cortex-m-rt are link-time dependencies (the reset vector / entry
 # point via #[cortex_m_rt::entry], and the critical-section-single-core impl) —

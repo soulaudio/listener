@@ -39,6 +39,7 @@ RULES=(
   "power:app|audio|display|screens|firmware|stub"
   "display:app|audio|power|screens|firmware|stub"
   "screens:app|audio|power|firmware|stub"
+  "identity:app|audio|power|display|screens|firmware|stub"
 )
 
 echo "== dap-core architecture-boundary gate =="
@@ -71,6 +72,7 @@ for entry in "${RULES[@]}"; do
       case "$module" in
         ports) echo "none" ;;
         screens) echo "ports, display" ;;
+        identity) echo "ports" ;;
         *) echo "ports" ;;
       esac))"
   fi

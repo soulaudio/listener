@@ -53,6 +53,7 @@ Two rules govern the set:
 | [0016](0016-h7-smps-power-supply.md) | Firmware sets `DirectSMPS` to match the H7A3 power hardware | `the_firmware_configures_direct_smps_power` |
 | [0017](0017-structured-logging-only.md) | The `obs` facade is the only logging in firmware crates | `the_firmware_logs_only_through_obs` |
 | [0018](0018-every-slice-has-a-health-check.md) | Every slice adapter implements `HealthCheck`; doctor runs integration checks | `every_slice_reports_health` |
+| [0019](0019-usb-vendor-product-identity.md) | USB vendor/product identity (pid.codes `0x1209`; Test PID is prototype-only) | `usb_identity.rs` |
 
 Policy guards that fail the build but are **not** architecture boundaries —
 credential hygiene (`credentials_hygiene.rs`), release perf budgets, sourcing
