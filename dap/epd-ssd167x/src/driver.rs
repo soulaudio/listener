@@ -267,30 +267,30 @@ where
         Err(DisplayError::Timeout)
     }
 
-    /// Wait for a refresh waveform to finish, using BUSY as an *advisory* signal
-    /// while guaranteeing a minimum `floor_ms` hold.
+    /// Wait for a refresh waveform to finish. BUSY is the authority when it works;
+    /// `floor_ms` (the panel's nominal waveform duration, `P::SPEC`) is the fallback.
     ///
-    /// On a hand-wired dev rig the BUSY line is frequently unreliable: it can read
-    /// LOW throughout (never asserting — a loose signal wire) or be stuck HIGH
-    /// (disconnected input + pull-up). Trusting BUSY alone then cuts the waveform
-    /// short and leaves a ghosted or partially-updated image. So poll BUSY — it
-    /// legitimately shortens the wait when the panel clears late — but always hold
-    /// for at least `floor_ms`, the panel's own waveform duration (`P::SPEC`), so
-    /// the update physically completes regardless of what the BUSY line reports.
+    /// Two-phase, to defeat the classic e-ink *poll-too-early* race: after
+    /// `MasterActivation` the controller takes a short time (tens of ms, longer for a
+    /// GC/full waveform) to raise BUSY, so a single immediate poll catches the
+    /// idle-low level and wrongly concludes "done". Phase 1 waits (bounded) for BUSY
+    /// to *assert*; phase 2 waits for it to *clear* and records the real duration.
     ///
-    /// Unlike [`Ssd167x::wait_busy`], this never returns `Timeout`: BUSY is
-    /// advisory here, so a stuck line must not fail an otherwise-valid refresh.
+    /// Completion policy (phase 3):
+    /// - BUSY asserted ⇒ trust it. Its de-assertion is the true end of the waveform,
+    ///   so we do **not** pad to the conservative floor — that would throw away the
+    ///   real (often much faster) refresh time. Only a tiny glitch guard applies.
+    /// - BUSY never asserted (dead/absent/flaky line) ⇒ fall back to the full
+    ///   `floor_ms` hold so the update still physically completes.
     ///
-    /// Two-phase to avoid the classic e-ink *poll-too-early* race: after
-    /// `MasterActivation` the controller takes a short time to raise BUSY, so a
-    /// single immediate poll catches the idle-low level and wrongly concludes
-    /// "done". Phase 1 waits (bounded) for BUSY to *assert*; phase 2 waits for it to
-    /// *clear*. If it never asserts (dead or absent line), the floor still carries
-    /// the full hold.
+    /// Unlike [`Ssd167x::wait_busy`], this never returns `Timeout`: BUSY is advisory
+    /// to timing here, so a stuck line must not fail an otherwise-valid refresh.
     async fn wait_refresh(&mut self, floor_ms: u32) -> Result<(), DisplayError> {
         const POLL_MS: u32 = 2;
-        // Bounded window for BUSY to rise after activation before we give up on it.
-        const RISE_WINDOW_MS: u32 = 50;
+        // Generous window for BUSY to rise after activation before we give up on it.
+        // Full/GC waveforms assert BUSY later than fast ones; if BUSY is genuinely
+        // dead this time is simply absorbed by the floor below (no net cost).
+        const RISE_WINDOW_MS: u32 = 500;
 
         // Phase 1 — wait for BUSY to ASSERT (go HIGH).
         let mut rose = false;
@@ -317,14 +317,21 @@ where
                 busy_ms = busy_ms.saturating_add(POLL_MS);
             }
         }
-        // Record the *real* BUSY-asserted time (before the floor) for diagnostics.
+        // Record the real BUSY-asserted time (0 ⇒ never asserted) for diagnostics.
         self.last_busy_ms = busy_ms;
 
-        // Phase 3 — floor: hold at least the waveform duration regardless of BUSY, so
-        // a flaky or absent BUSY line can't leave a half-drawn image.
-        let waited = if rose { busy_ms } else { rise_ms };
-        if waited < floor_ms {
-            self.delay.delay_ms(floor_ms.saturating_sub(waited)).await;
+        // Phase 3 — completion policy (see doc above).
+        if rose {
+            // Guard only against a single-sample glitch reporting an absurd ~0 ms.
+            const GLITCH_GUARD_MS: u32 = 50;
+            let waited = rise_ms.saturating_add(busy_ms);
+            if waited < GLITCH_GUARD_MS {
+                self.delay
+                    .delay_ms(GLITCH_GUARD_MS.saturating_sub(waited))
+                    .await;
+            }
+        } else if rise_ms < floor_ms {
+            self.delay.delay_ms(floor_ms.saturating_sub(rise_ms)).await;
         }
         Ok(())
     }
@@ -338,6 +345,51 @@ where
     #[must_use]
     pub fn last_busy_ms(&self) -> u32 {
         self.last_busy_ms
+    }
+
+    /// One-shot BUSY-line diagnostic for bring-up on a hand-wired rig.
+    ///
+    /// Triggers a full (GC) refresh exactly like [`refresh_full`](DisplayDriver::refresh_full)
+    /// but, instead of the floor wait, finely samples BUSY for up to 4 s and reports
+    /// `(idle_high, ever_high, high_ms)`:
+    /// - `idle_high` — BUSY level sampled *before* activation (active-HIGH panels idle
+    ///   LOW; a HIGH here means disconnected + pull-up, or active-LOW polarity).
+    /// - `ever_high` — did BUSY assert HIGH at any point during the refresh?
+    /// - `high_ms`   — total time BUSY was HIGH (≈ the real waveform duration if live).
+    ///
+    /// Interpreting it: `ever_high=false` ⇒ BUSY never engaged (dead/absent line, or a
+    /// polarity/latency mismatch); `high_ms ≈ 2–3 s` ⇒ BUSY is live and active-HIGH.
+    pub async fn probe_full_refresh(&mut self) -> Result<(bool, bool, u32), DisplayError> {
+        let idle_high = self.busy.is_high().map_err(|_| DisplayError::Gpio)?;
+
+        // Same trigger sequence as refresh_full, up to MasterActivation.
+        self.set_full_window().await?;
+        self.flush_framebuffer().await?;
+        self.cmd_data(Command::DisplayUpdateCtrl1, &[0x40, 0x00])
+            .await?;
+        if let Some(l) = P::LUTS {
+            self.load_lut(l.full).await?;
+        }
+        self.cmd_data(Command::DisplayUpdateCtrl2, &[P::OTP_FULL])
+            .await?;
+        self.send_command(Command::MasterActivation).await?;
+
+        // Fine-sample BUSY across the whole (possibly slow) waveform.
+        const STEP_MS: u32 = 10;
+        const WINDOW_MS: u32 = 4000;
+        let mut ever_high = false;
+        let mut high_ms = 0u32;
+        let mut t = 0u32;
+        while t < WINDOW_MS {
+            if self.busy.is_high().map_err(|_| DisplayError::Gpio)? {
+                ever_high = true;
+                high_ms = high_ms.saturating_add(STEP_MS);
+            }
+            self.delay.delay_ms(STEP_MS).await;
+            t = t.saturating_add(STEP_MS);
+        }
+        self.partial_refresh_count = 0;
+        Ok((idle_high, ever_high, high_ms))
     }
 
     // -----------------------------------------------------------------------

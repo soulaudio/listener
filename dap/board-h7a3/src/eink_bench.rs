@@ -62,6 +62,20 @@ pub async fn run(
         let _ = epd.sleep().await;
         return;
     }
+    // One-shot BUSY-line diagnostic: does BUSY ever assert HIGH during a full refresh,
+    // and for how long? (`idle_high` = level before activation.) Classifies a flaky /
+    // dead / mis-polarity BUSY independently of the timing loops below.
+    eink_content::draw_bringup_pattern(&mut epd).ok();
+    match epd.probe_full_refresh().await {
+        Ok((idle_high, ever_high, high_ms)) => obs::info!(
+            "BENCH_BUSYPROBE idle_high={=bool} ever_high={=bool} high_ms={=u32}",
+            idle_high,
+            ever_high,
+            high_ms
+        ),
+        Err(_) => obs::error!("BENCH_BUSYPROBE stage=probe failed"),
+    }
+
     // Warm-up refresh (discarded): the first refresh after init is not representative.
     eink_content::draw_bringup_pattern(&mut epd).ok();
     let _ = epd.refresh_full().await;
