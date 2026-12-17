@@ -136,3 +136,20 @@ From `dap/`:
 - **#100 on-board enumeration validation** (hardware-blocked): flash the identity firmware, confirm it enumerates as **Soul Audio Listener** with the right VID/PID/serial/bcdDevice on Windows/macOS/`lsusb -v`, and that a host app reads productName/serialNumber/deviceVersion. Includes the actual `embassy_usb::Config` wiring + USB clock/OTG bring-up.
 - **Hard free-space gate + reservation enforcement:** surface FAT free-cluster count through `storage-fat32` (or walk the FAT) so the board can refuse to write / actively reserve `DEVICE_FILE_RESERVE_BYTES` below full; pair it with the Soul Audio Player import flow honoring the same reserve.
 - **Production PID:** open the pid.codes PR; flip `ProductionReadiness` to `Assigned` (the §E gate forces the update).
+
+## Implementation outcomes (2026-12-17)
+
+Implemented on `worktree-feat+usb-device-identity`, all tasks landed:
+
+- **#95 build-time version:** `vergen-gix` (the #95-preferred pure-Rust backend) was **not usable** — vergen-gix 10.x requires rustc 1.96 while this toolchain is pinned at 1.93.1 (workspace MSRV 1.75). Adopted the planned **dependency-free git-CLI `build.rs`** instead (shells to `git`, emits the same `VERGEN_*` env vars, resolves `--git-path` so it works in a linked worktree, degrades to `None` off-git). **Net dependency delta: zero** — no new crates entered the graph.
+- **#96/#97/#98/#99:** landed as designed (`dap-core::identity`, `device.json` generator + reserve, ADR 0019, `usb_identity.rs` golden + drift gates). The connector-agnostic gate strips comments before scanning (doc comments may still *mention* `embassy_usb::Config`; only code is checked — the `firmware_layering` idiom).
+- **#97 board write:** `board-h7a3` writes `device.json` on boot; **compiles, clippy-clean, and LINKS for `thumbv7em-none-eabihf`** (verified). Not flashed (on-device validation is #100).
+
+### Verification run (host, no flash)
+
+Green: full `dap` workspace test suite (all crates, incl. 9 identity unit tests + 5 `usb_identity` gates + hw-spec `usb`); `cargo fmt --all --check`; host `cargo clippy --all-targets -D warnings`; board `cargo clippy` for the target; `tools/check-arch-boundaries.sh` (`OK: identity`); ADR registry gate; `dap/` `cargo deny` (advisories/bans/licenses/sources ok).
+
+### Known environment limitations (not code defects)
+
+- **Nested-worktree cargo-config merge:** this worktree lives at `listener/.claude/worktrees/…`, *inside* the main checkout, so cargo's config discovery walks up and merges the main checkout's root `.cargo/config.toml` with the worktree's own — both set `rustflags = [-Tlink.x, -Tdefmt.x]`, which cargo *joins*, so `-Tlink.x` appears twice and a `cargo build` for the target fails `region 'FLASH' already defined`. This blocks `cargo xtask verify`'s two `thumbv7em` cross-**build** steps (board + the untouched `eink-ui`). Proven not to be a code issue: the board links cleanly from the board dir with `RUSTFLAGS="-C link-arg=-Tlink.x -C link-arg=-Tdefmt.x"` (env rustflags replace, not join). A flat CI checkout (one root config) is unaffected. A directory-junction fix also papers over the sibling `soul-audio-core` path dep for the same nesting reason.
+- **Pre-existing root advisory:** `cargo deny` on the *root* workspace flags an `anyhow` RUSTSEC advisory in `xtask` (anyhow 1.0.101 → ≥1.0.103). This branch touches no `xtask`/root-lock/`anyhow` files; it is pre-existing and out of scope here.
