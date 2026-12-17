@@ -1,0 +1,14 @@
+[package]
+name = "msc-scsi"
+version = "0.1.0"
+edition = "2021"
+# Internal firmware crate, never published.
+publish = false
+description = "Host-testable USB Mass Storage (Bulk-Only Transport + minimal SCSI) core: pure CBW/CSW + command dispatch, no USB/SD/embassy. The board wires bulk endpoints + the SD BlockDevice to it (#102)."
+
+[features]
+# Route internal logging to defmt on the board; no-op (host) by default.
+defmt = ["dep:defmt"]
+
+[dependencies]
+defmt = { version = "1", optional = true }
