@@ -1,0 +1,12 @@
+[package]
+name = "eink-content"
+version = "0.1.0"
+edition = "2021"
+# Internal crate, never published.
+publish = false
+description = "Shared no_std e-ink drawable content (bring-up test pattern, …) drawn identically by the board firmware and the host preview — one source of truth so a PC preview always matches the panel."
+
+[dependencies]
+# Pinned to the driver's / eink-ui's version so the DrawTarget/BinaryColor types
+# unify across board-h7a3, dap-sim's preview, and epd-ssd167x.
+embedded-graphics = "0.8.1"

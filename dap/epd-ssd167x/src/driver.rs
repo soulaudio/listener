@@ -153,6 +153,13 @@ pub struct Ssd167x<P: Panel, SPI, DC, RST, BUSY, DELAY> {
     delay: DELAY,
     refresh_mode: RefreshMode,
     partial_refresh_count: u8,
+    /// How long BUSY was actually asserted (HIGH) during the last
+    /// [`wait_refresh`](Ssd167x::wait_refresh), in ms, *before* the waveform floor
+    /// was applied. A value near 0 means BUSY never engaged (the floor carried the
+    /// whole wait); a value near the waveform duration means BUSY is working and the
+    /// timing is a genuine measurement. Diagnostic only — read via
+    /// [`last_busy_ms`](Ssd167x::last_busy_ms).
+    last_busy_ms: u32,
     /// 1bpp packed framebuffer, sized exactly for `P` (800×480 / 8 = 48 000
     /// bytes for [`Gdem0397t81p`](crate::panel::Gdem0397t81p)).
     ///
@@ -199,6 +206,7 @@ where
             delay,
             refresh_mode: RefreshMode::Full,
             partial_refresh_count: 0,
+            last_busy_ms: 0,
             framebuffer: P::Buffer::blank(),
         }
     }
@@ -257,6 +265,131 @@ where
             self.delay.delay_ms(POLL_MS).await;
         }
         Err(DisplayError::Timeout)
+    }
+
+    /// Wait for a refresh waveform to finish. BUSY is the authority when it works;
+    /// `floor_ms` (the panel's nominal waveform duration, `P::SPEC`) is the fallback.
+    ///
+    /// Two-phase, to defeat the classic e-ink *poll-too-early* race: after
+    /// `MasterActivation` the controller takes a short time (tens of ms, longer for a
+    /// GC/full waveform) to raise BUSY, so a single immediate poll catches the
+    /// idle-low level and wrongly concludes "done". Phase 1 waits (bounded) for BUSY
+    /// to *assert*; phase 2 waits for it to *clear* and records the real duration.
+    ///
+    /// Completion policy (phase 3):
+    /// - BUSY asserted ⇒ trust it. Its de-assertion is the true end of the waveform,
+    ///   so we do **not** pad to the conservative floor — that would throw away the
+    ///   real (often much faster) refresh time. Only a tiny glitch guard applies.
+    /// - BUSY never asserted (dead/absent/flaky line) ⇒ fall back to the full
+    ///   `floor_ms` hold so the update still physically completes.
+    ///
+    /// Unlike [`Ssd167x::wait_busy`], this never returns `Timeout`: BUSY is advisory
+    /// to timing here, so a stuck line must not fail an otherwise-valid refresh.
+    async fn wait_refresh(&mut self, floor_ms: u32) -> Result<(), DisplayError> {
+        const POLL_MS: u32 = 2;
+        // Generous window for BUSY to rise after activation before we give up on it.
+        // Full/GC waveforms assert BUSY later than fast ones; if BUSY is genuinely
+        // dead this time is simply absorbed by the floor below (no net cost).
+        const RISE_WINDOW_MS: u32 = 500;
+
+        // Phase 1 — wait for BUSY to ASSERT (go HIGH).
+        let mut rose = false;
+        let mut rise_ms = 0u32;
+        while rise_ms < RISE_WINDOW_MS {
+            if self.busy.is_high().map_err(|_| DisplayError::Gpio)? {
+                rose = true;
+                break;
+            }
+            self.delay.delay_ms(POLL_MS).await;
+            rise_ms = rise_ms.saturating_add(POLL_MS);
+        }
+
+        // Phase 2 — if it asserted, wait for BUSY to CLEAR (a genuine measurement).
+        let mut busy_ms = 0u32;
+        if rose {
+            // Allow BUSY to run well past the floor (slow/cold panel) before capping.
+            let max_polls = floor_ms.div_ceil(POLL_MS).saturating_add(500);
+            for _ in 0..max_polls {
+                if !self.busy.is_high().map_err(|_| DisplayError::Gpio)? {
+                    break;
+                }
+                self.delay.delay_ms(POLL_MS).await;
+                busy_ms = busy_ms.saturating_add(POLL_MS);
+            }
+        }
+        // Record the real BUSY-asserted time (0 ⇒ never asserted) for diagnostics.
+        self.last_busy_ms = busy_ms;
+
+        // Phase 3 — completion policy (see doc above).
+        if rose {
+            // Guard only against a single-sample glitch reporting an absurd ~0 ms.
+            const GLITCH_GUARD_MS: u32 = 50;
+            let waited = rise_ms.saturating_add(busy_ms);
+            if waited < GLITCH_GUARD_MS {
+                self.delay
+                    .delay_ms(GLITCH_GUARD_MS.saturating_sub(waited))
+                    .await;
+            }
+        } else if rise_ms < floor_ms {
+            self.delay.delay_ms(floor_ms.saturating_sub(rise_ms)).await;
+        }
+        Ok(())
+    }
+
+    /// Milliseconds BUSY was actually asserted during the last refresh, before the
+    /// waveform floor was applied (see [`wait_refresh`](Ssd167x::wait_refresh)).
+    ///
+    /// Diagnostic: ~0 ⇒ BUSY never engaged (floor carried the wait, timing is the
+    /// configured floor, not a measurement); ≈ waveform duration ⇒ BUSY is live and
+    /// the refresh timing is genuinely measured.
+    #[must_use]
+    pub fn last_busy_ms(&self) -> u32 {
+        self.last_busy_ms
+    }
+
+    /// One-shot BUSY-line diagnostic for bring-up on a hand-wired rig.
+    ///
+    /// Triggers a full (GC) refresh exactly like [`refresh_full`](DisplayDriver::refresh_full)
+    /// but, instead of the floor wait, finely samples BUSY for up to 4 s and reports
+    /// `(idle_high, ever_high, high_ms)`:
+    /// - `idle_high` — BUSY level sampled *before* activation (active-HIGH panels idle
+    ///   LOW; a HIGH here means disconnected + pull-up, or active-LOW polarity).
+    /// - `ever_high` — did BUSY assert HIGH at any point during the refresh?
+    /// - `high_ms`   — total time BUSY was HIGH (≈ the real waveform duration if live).
+    ///
+    /// Interpreting it: `ever_high=false` ⇒ BUSY never engaged (dead/absent line, or a
+    /// polarity/latency mismatch); `high_ms ≈ 2–3 s` ⇒ BUSY is live and active-HIGH.
+    pub async fn probe_full_refresh(&mut self) -> Result<(bool, bool, u32), DisplayError> {
+        let idle_high = self.busy.is_high().map_err(|_| DisplayError::Gpio)?;
+
+        // Same trigger sequence as refresh_full, up to MasterActivation.
+        self.set_full_window().await?;
+        self.flush_framebuffer().await?;
+        self.cmd_data(Command::DisplayUpdateCtrl1, &[0x40, 0x00])
+            .await?;
+        if let Some(l) = P::LUTS {
+            self.load_lut(l.full).await?;
+        }
+        self.cmd_data(Command::DisplayUpdateCtrl2, &[P::OTP_FULL])
+            .await?;
+        self.send_command(Command::MasterActivation).await?;
+
+        // Fine-sample BUSY across the whole (possibly slow) waveform.
+        const STEP_MS: u32 = 10;
+        const WINDOW_MS: u32 = 4000;
+        let mut ever_high = false;
+        let mut high_ms = 0u32;
+        let mut t = 0u32;
+        while t < WINDOW_MS {
+            if self.busy.is_high().map_err(|_| DisplayError::Gpio)? {
+                ever_high = true;
+                high_ms = high_ms.saturating_add(STEP_MS);
+            }
+            self.delay.delay_ms(STEP_MS).await;
+            t = t.saturating_add(STEP_MS);
+        }
+        self.partial_refresh_count = 0;
+        Ok((idle_high, ever_high, high_ms))
     }
 
     // -----------------------------------------------------------------------
@@ -591,7 +724,7 @@ where
         self.cmd_data(Command::DisplayUpdateCtrl2, &[P::OTP_PARTIAL])
             .await?;
         self.send_command(Command::MasterActivation).await?;
-        self.wait_busy().await?;
+        self.wait_refresh(P::SPEC.partial_refresh_ms).await?;
 
         // Dual-plane differential baseline: write the same region to the old plane (0x26).
         self.set_ram_x_counter(x_ram_start).await?;
@@ -660,7 +793,7 @@ where
         self.cmd_data(Command::DisplayUpdateCtrl2, &[P::OTP_FULL])
             .await?;
         self.send_command(Command::MasterActivation).await?;
-        self.wait_busy().await?;
+        self.wait_refresh(P::SPEC.full_refresh_ms).await?;
 
         self.partial_refresh_count = 0;
         Ok(())
@@ -691,7 +824,7 @@ where
         self.cmd_data(Command::DisplayUpdateCtrl2, &[P::OTP_FAST])
             .await?;
         self.send_command(Command::MasterActivation).await?;
-        self.wait_busy().await?;
+        self.wait_refresh(P::SPEC.fast_refresh_ms).await?;
 
         self.partial_refresh_count = self.partial_refresh_count.saturating_add(1);
         Ok(())
@@ -749,6 +882,16 @@ where
             }
             let x = point.x as usize;
             let y = point.y as usize;
+            // Horizontal mirror for panels whose source scan runs opposite the driver's
+            // left-to-right RAM-X assumption (Waveshare 3.7"). x < P::WIDTH (bounds-
+            // guarded above), so WIDTH-1-x stays in [0, WIDTH-1]. Hardware-confirmed via
+            // the e-ink emulator: the panel shows mirror_x of the logical image.
+            #[allow(clippy::arithmetic_side_effects)]
+            let x = if P::X_SCAN_REVERSED {
+                P::WIDTH as usize - 1 - x
+            } else {
+                x
+            };
             // Bounds guard above: x < P::WIDTH (800), y < P::HEIGHT (480).
             //   y * P::WIDTH: max = 479 * 800 = 383200 < usize::MAX.
             //   + x: max total = 479 * 800 + 799 = 384399 < usize::MAX.

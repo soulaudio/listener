@@ -26,6 +26,15 @@ defmt = { version = "1", optional = true }
 # Off for host tests, where the obs macros are no-ops.
 defmt = ["dep:defmt", "dap-core/defmt"]
 
+# cargo-machete can't see `defmt` is used: it is an OPTIONAL dep pulled in only by
+# the `defmt` feature above (which routes the `obs` facade to defmt-RTT via
+# `dap-core/defmt`), with no direct `defmt::` call in this crate's source. This is
+# the same link-time/feature-gated case the root `.cargo-machete.toml` suppresses
+# for the other embedded crates — but the CI's `cargo machete dap` (subdir
+# invocation) doesn't read that root file, so suppress it per-crate here.
+[package.metadata.cargo-machete]
+ignored = ["defmt"]
+
 [dev-dependencies]
 # Independent FAT implementation — used ONLY in tests to GENERATE a partitioned
 # FAT32 image in RAM, which embedded-sdmmc then reads back, cross-validating the

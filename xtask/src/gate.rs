@@ -20,6 +20,14 @@
 //! `precommit` is the fast pre-commit hook; `verify` is the fuller pre-push
 //! gate (also what CI's authoritative jobs run). Pure Rust (no shell script)
 //! so both behave identically on Windows, macOS, and Linux.
+//!
+//! A few HEAVY on-target budget gates are enforced in CI but deliberately kept
+//! OUT of `verify` (so an unrelated pre-push does not pay for a release build,
+//! QEMU, or a nightly toolchain): the `mcu-stack-budget` / `mcu-stack-budget-
+//! dynamic` STACK gates (`tools/mcu-stackprobe`) and the `mcu-memory-budget`
+//! STATICS gate (`cargo xtask memory`, which builds the board in release and
+//! sums the real linked `.bss`). Run `cargo xtask memory` directly when touching
+//! anything that moves the static footprint; CI is the authoritative enforcer.
 
 use anyhow::{bail, Context, Result};
 use std::process::Command;
