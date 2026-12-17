@@ -29,9 +29,11 @@ use crate::audio::AudioPlayer;
 use crate::display::refresh::{FrameChange, RefreshAction, RefreshDecider};
 use crate::display::{Display, DisplayError};
 use crate::doctor::SystemHealth;
+use crate::nav::Screen;
 use crate::obs::{Health, HealthCheck};
 use crate::ports::{Controls, InputEvent, Power, Storage};
 use crate::power::{PowerConfig, PowerEvent, PowerService};
+use crate::screens::menu::{self, MenuView};
 use crate::screens::now_playing::{self, NowPlayingView};
 
 /// Tuning knobs for [`App::new`]: the deck's resample quality, the owned
@@ -121,6 +123,11 @@ pub struct App<
     /// describes what the user is looking at rather than what was last drawn
     /// into the buffer.
     panel_frame: Option<FrameSummary>,
+    /// Current UI screen + list cursor. The full back-history state machine
+    /// ([`crate::nav::Nav`]) drives these; stored as two plain fields rather than a
+    /// `Nav` by value (a `heapless::Vec` field here HardFaulted the board's render).
+    ui_screen: Screen,
+    ui_cursor: usize,
 }
 
 /// The rendered-granularity summary of one frame, for deciding whether the panel
@@ -133,6 +140,10 @@ pub struct App<
 /// the cheapest possible form of the policy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FrameSummary {
+    /// Which screen is showing — a screen switch is a content change (full refresh).
+    screen: Screen,
+    /// The menu/list cursor — a selection move is a minor change (fast refresh).
+    cursor: usize,
     title: String<24>,
     elapsed_s: u32,
     volume_pct: u32,
@@ -151,8 +162,11 @@ impl FrameSummary {
     /// inside an otherwise-identical frame.
     fn change_from(&self, panel: &Self) -> FrameChange {
         FrameChange {
-            content: self.title != panel.title || self.playing != panel.playing,
-            minor: self.elapsed_s != panel.elapsed_s
+            content: self.screen != panel.screen
+                || self.title != panel.title
+                || self.playing != panel.playing,
+            minor: self.cursor != panel.cursor
+                || self.elapsed_s != panel.elapsed_s
                 || self.volume_pct != panel.volume_pct
                 || self.battery_pct != panel.battery_pct,
         }
@@ -194,6 +208,8 @@ impl<
             volume_step: config.volume_step,
             refresh: RefreshDecider::new(),
             panel_frame: None,
+            ui_screen: Screen::NowPlaying, // BISECT
+            ui_cursor: 0,
         }
     }
 
@@ -264,6 +280,8 @@ impl<
                     self.player.pause();
                 } else {
                     self.player.play();
+                    // Pressing play surfaces Now-Playing (back returns to the menu).
+                    self.ui_screen = Screen::NowPlaying;
                 }
                 outcome.play_pause_toggled = true;
             }
@@ -361,6 +379,12 @@ impl<
     /// [`EinkRefresh`](crate::display::EinkRefresh) call returns — see
     /// [`DisplayError`].
     pub fn render(&mut self, now_ms: u64) -> Result<RefreshAction, DisplayError> {
+        let screen = self.ui_screen;
+        let playing = self.player.state() == DeckState::Playing;
+        // Read power before the display is mutably borrowed by the dirty tracker below.
+        let battery_permille = self.power_soc();
+
+        // The current track's display title (placeholder until real metadata — #109).
         let mut title: String<24> = String::new();
         match self.player.current() {
             Some(pos) => {
@@ -371,33 +395,35 @@ impl<
             }
         }
 
-        let sample_rate = self
-            .player
-            .decode_info()
-            .map(|info| info.decoded.sample_rate);
-        let elapsed_s = frames_to_secs(self.player.position_frames(), sample_rate);
-        let total_s = self
-            .player
-            .duration_frames()
-            .map_or(0, |frames| frames_to_secs(frames, sample_rate));
-
-        let view = NowPlayingView {
-            title: &title,
-            elapsed_s,
-            total_s,
-            volume: self.volume,
-            battery_permille: self.power_soc(),
-            playing: self.player.state() == DeckState::Playing,
+        // Now-Playing-only readouts; zeroed on every other screen so a progress tick or
+        // a battery/volume change doesn't needlessly refresh the menu (which doesn't show
+        // them) — keeping the panel still while browsing.
+        let (elapsed_s, total_s, volume_pct, battery_pct) = if screen == Screen::NowPlaying {
+            let sample_rate = self
+                .player
+                .decode_info()
+                .map(|info| info.decoded.sample_rate);
+            let elapsed = frames_to_secs(self.player.position_frames(), sample_rate);
+            let total = self
+                .player
+                .duration_frames()
+                .map_or(0, |frames| frames_to_secs(frames, sample_rate));
+            let vol = (self.volume.clamp(0.0, 1.0) * 100.0) as u32;
+            (elapsed, total, vol, battery_permille / 10)
+        } else {
+            (0, 0, 0, 0)
         };
 
-        // Summarize at RENDERED granularity (see `FrameSummary`) so a change
-        // too small to print doesn't cost a refresh.
+        // Summarize at RENDERED granularity (see `FrameSummary`) so a change too small to
+        // print doesn't cost a refresh; a screen switch or cursor move is captured too.
         let frame = FrameSummary {
+            screen,
+            cursor: self.ui_cursor,
             title: title.clone(),
-            elapsed_s: view.elapsed_s,
-            volume_pct: (view.volume.clamp(0.0, 1.0) * 100.0) as u32,
-            battery_pct: view.battery_permille / 10,
-            playing: view.playing,
+            elapsed_s,
+            volume_pct,
+            battery_pct,
+            playing,
         };
         let change = match &self.panel_frame {
             // Nothing on the panel: the decider forces a full refresh anyway,
@@ -409,16 +435,32 @@ impl<
             Some(panel) => frame.change_from(panel),
         };
 
-        // Draw through the tracker to learn the dirty rectangle a partial
-        // refresh would need. NOTE: `now_playing::render` clears the whole
-        // frame first, so today that rectangle is the full panel — a partial
-        // refresh of everything, which is still 300 ms instead of 3 s and
-        // flash-free. Shrinking it needs the screen to redraw only changed
-        // widgets (or a previous-framebuffer diff, which `eink_ui::refresh`
-        // flags as its own planned refinement); the policy here is already
-        // region-shaped for when that lands.
+        // Draw the current screen through the dirty tracker to learn the dirty rectangle
+        // a partial refresh would need. (Each screen clears the whole frame first, so
+        // today that rectangle is the full panel — still a flash-free partial, and the
+        // policy is already region-shaped for when per-widget redraw lands.)
         let mut tracker = DirtyTracker::new(&mut self.display);
-        now_playing::render(&mut tracker, &view)?;
+        if screen == Screen::NowPlaying {
+            let view = NowPlayingView {
+                title: &title,
+                elapsed_s,
+                total_s,
+                volume: self.volume,
+                battery_permille,
+                playing,
+            };
+            now_playing::render(&mut tracker, &view)?;
+        } else {
+            // Every non-NowPlaying screen renders the sidebar menu for now (the per-axis
+            // browse lists are a follow-up); the active tab is the current route.
+            let view = MenuView {
+                selected: self.ui_cursor,
+                active_tab: screen.active_tab(),
+                now_playing: &title,
+                playing,
+            };
+            menu::render(&mut tracker, &view)?;
+        }
         let dirty = tracker.into_dirty().as_rectangle();
 
         let action = self.refresh.decide(now_ms, change, dirty);

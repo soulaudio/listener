@@ -60,6 +60,11 @@ mod eink_bench;
 #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
 mod display;
 
+/// The e-ink driver (incl. its 16.8 KiB framebuffer) lives in this static, not on the
+/// main-task stack — see the build site in `main`.
+#[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+static EPD_CELL: StaticCell<display::BoardEpd> = StaticCell::new();
+
 /// A fixed timestamp source for the FAT layer. FAT records a write time on every
 /// file it creates/modifies; this firmware only opens files read-only, so the value
 /// is never written to the card — a constant is correct and avoids pulling an RTC
@@ -506,17 +511,21 @@ async fn main(_spawner: Spawner) {
     // Real e-ink panel (normal boot): init the SSD1677 on SPI1/CN7 now. The main loop
     // renders the App's now_playing onto it. A non-responding panel degrades to
     // "no display" (logged) rather than failing the boot — storage is what's required.
+    // The driver holds a 16.8 KiB framebuffer by value; keep it OFF the main-task stack
+    // (in a StaticCell) so the per-tick render/decode stack has that headroom — a
+    // local `epd` on the stack tipped the stack budget and HardFaulted the render.
     #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
-    let mut epd = {
-        let built = display::build(p.SPI1, p.PA5, p.PA7, p.PD14, p.PD15, p.PA6, p.PB9).await;
-        match &built {
-            Some(_) => obs::info!("board-h7a3: e-ink panel initialised (SSD1677 on SPI1/CN7)"),
-            None => {
-                obs::warn!("board-h7a3: e-ink panel did not respond — running without display")
+    let mut epd: Option<&'static mut display::BoardEpd> =
+        match display::build(p.SPI1, p.PA5, p.PA7, p.PD14, p.PD15, p.PA6, p.PB9).await {
+            Some(e) => {
+                obs::info!("board-h7a3: e-ink panel initialised (SSD1677 on SPI1/CN7)");
+                Some(EPD_CELL.init(e))
             }
-        }
-        built
-    };
+            None => {
+                obs::warn!("board-h7a3: e-ink panel did not respond — running without display");
+                None
+            }
+        };
 
     // --- Storage slice bring-up: probe the PmodMicroSD over SPI3 ---
     // Pins are declared once in the dev-board profile `dap_hw_spec::devboard::SD_SPI3`
@@ -652,7 +661,7 @@ async fn main(_spawner: Spawner) {
         // already drew now_playing into `BoardDisplay`'s shared framebuffer and chose
         // the RefreshAction; `present` blits it into the driver and runs the waveform.
         #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
-        if let (Some(epd), Some(Ok(action))) = (epd.as_mut(), outcome.render) {
+        if let (Some(epd), Some(Ok(action))) = (epd.as_deref_mut(), outcome.render) {
             display::present(epd, action).await;
         }
 
