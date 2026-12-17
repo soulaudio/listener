@@ -32,6 +32,7 @@ mod commit_msg;
 mod doctor;
 mod gate;
 mod hardware;
+mod memory;
 mod preview;
 
 use anyhow::Result;
@@ -88,6 +89,13 @@ enum Commands {
         #[arg(long)]
         compare: Option<String>,
     },
+    /// Static memory profiler + budget gate (sections, statics, RAM ledger). Host-only,
+    /// no flashing; `--frames` adds the per-function stack-frame table (nightly rebuild).
+    Memory {
+        /// Also emit per-function stack frames via a nightly `-Zemit-stack-sizes` rebuild.
+        #[arg(long)]
+        frames: bool,
+    },
 }
 
 fn main() -> Result<()> {
@@ -101,5 +109,6 @@ fn main() -> Result<()> {
         Commands::CheckCommitMsg { path } => commit_msg::check(&path),
         Commands::Preview { args } => preview::run(args),
         Commands::Bench { selftest, compare } => bench::run(bench::BenchArgs { selftest, compare }),
+        Commands::Memory { frames } => memory::run(memory::MemoryArgs { frames }),
     }
 }
