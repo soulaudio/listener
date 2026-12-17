@@ -150,6 +150,7 @@ const OP_INQUIRY: u8 = 0x12;
 const OP_MODE_SENSE_6: u8 = 0x1A;
 const OP_START_STOP_UNIT: u8 = 0x1B;
 const OP_PREVENT_ALLOW_REMOVAL: u8 = 0x1E;
+const OP_READ_FORMAT_CAPACITIES: u8 = 0x23;
 const OP_READ_CAPACITY_10: u8 = 0x25;
 const OP_READ_10: u8 = 0x28;
 const OP_WRITE_10: u8 = 0x2A;
@@ -160,17 +161,28 @@ const OP_SYNCHRONIZE_CACHE_10: u8 = 0x35;
 /// response buffer the data-in commands render into.
 pub struct Scsi {
     block_count: u32,
+    read_only: bool,
     sense: Sense,
     resp: [u8; 64],
 }
 
 impl Scsi {
-    /// Create a target over a medium of `block_count` 512-byte logical blocks.
+    /// Create a writable target over a medium of `block_count` 512-byte blocks.
     pub fn new(block_count: u32) -> Self {
         Self {
             block_count,
+            read_only: false,
             sense: Sense::NO_SENSE,
             resp: [0u8; 64],
+        }
+    }
+
+    /// Create a **read-only** target: MODE SENSE reports write-protected, so the
+    /// host mounts the medium read-only and does not attempt writes (Phase 1a).
+    pub fn new_read_only(block_count: u32) -> Self {
+        Self {
+            read_only: true,
+            ..Self::new(block_count)
         }
     }
 
@@ -188,6 +200,11 @@ impl Scsi {
 
             OP_INQUIRY => {
                 let n = self.build_inquiry();
+                Action::DataIn(&self.resp[..n])
+            }
+
+            OP_READ_FORMAT_CAPACITIES => {
+                let n = self.build_read_format_capacities();
                 Action::DataIn(&self.resp[..n])
             }
 
@@ -257,6 +274,23 @@ impl Scsi {
         8
     }
 
+    /// READ FORMAT CAPACITIES data: a 4-byte Capacity List Header + one 8-byte
+    /// Current/Maximum Capacity Descriptor (Windows sends this during init). 12
+    /// bytes total; the host asks for more and accepts the short response.
+    fn build_read_format_capacities(&mut self) -> usize {
+        let blocks = self.block_count;
+        let r = &mut self.resp;
+        r[..12].fill(0);
+        r[3] = 8; // capacity list length = one 8-byte descriptor
+        r[4..8].copy_from_slice(&blocks.to_be_bytes()); // number of blocks
+        r[8] = 0x02; // descriptor type = formatted media
+                     // block length, 24-bit big-endian = 512.
+        r[9] = (BLOCK_SIZE >> 16) as u8;
+        r[10] = (BLOCK_SIZE >> 8) as u8;
+        r[11] = BLOCK_SIZE as u8;
+        12
+    }
+
     /// Fixed-format REQUEST SENSE data (18 bytes).
     fn build_request_sense(&mut self) -> usize {
         let s = self.sense;
@@ -276,7 +310,7 @@ impl Scsi {
         let r = &mut self.resp;
         r[0] = 3; // mode data length (bytes after this one)
         r[1] = 0; // medium type
-        r[2] = 0; // device-specific param (WP=0)
+        r[2] = if self.read_only { 0x80 } else { 0x00 }; // device-specific: WP bit
         r[3] = 0; // block descriptor length
         4
     }
@@ -395,6 +429,23 @@ mod tests {
     }
 
     #[test]
+    fn read_format_capacities_reports_blocks_and_512() {
+        let mut s = Scsi::new(0x0010_0000);
+        let cdb = [OP_READ_FORMAT_CAPACITIES, 0, 0, 0, 0, 0, 0, 0, 252u8, 0];
+        let c = Cbw::parse(&cbw(1, 252, true, &cdb)).unwrap();
+        match s.dispatch(&c) {
+            Action::DataIn(d) => {
+                assert_eq!(d.len(), 12);
+                assert_eq!(d[3], 8); // capacity list length (one descriptor)
+                assert_eq!(u32::from_be_bytes([d[4], d[5], d[6], d[7]]), 0x0010_0000);
+                assert_eq!(d[8], 0x02); // formatted media
+                assert_eq!([d[9], d[10], d[11]], [0x00, 0x02, 0x00]); // block len 512
+            }
+            other => panic!("expected DataIn, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn read10_and_write10_parse_lba_and_count_big_endian() {
         let mut s = Scsi::new(1_000_000);
         // READ(10): LBA = 0x0001_0002, transfer length = 8 blocks.
@@ -448,6 +499,17 @@ mod tests {
             assert_eq!(d.len(), 4);
             assert_eq!(d[0], 3); // mode data length
             assert_eq!(d[2] & 0x80, 0x00); // WP bit clear ⇒ writable
+        } else {
+            panic!("expected DataIn");
+        }
+    }
+
+    #[test]
+    fn mode_sense_6_read_only_sets_wp() {
+        let mut s = Scsi::new_read_only(1000);
+        let c = Cbw::parse(&cbw(1, 4, true, &[OP_MODE_SENSE_6, 0, 0, 0, 4, 0])).unwrap();
+        if let Action::DataIn(d) = s.dispatch(&c) {
+            assert_eq!(d[2] & 0x80, 0x80); // WP bit set ⇒ read-only
         } else {
             panic!("expected DataIn");
         }

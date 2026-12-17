@@ -235,6 +235,7 @@ dependencies = [
  "embedded-hal-bus",
  "embedded-sdmmc",
  "heapless",
+ "msc-scsi",
  "panic-probe",
  "soul-audio-core",
  "static_cell",

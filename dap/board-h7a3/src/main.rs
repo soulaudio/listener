@@ -30,6 +30,7 @@ use embassy_stm32::usb;
 use embassy_stm32::{bind_interrupts, peripherals, Peri};
 use embassy_time::{Delay, Duration, Timer};
 use embassy_usb::class::web_usb::{self, WebUsb};
+use embassy_usb::driver::{Endpoint, EndpointIn, EndpointOut};
 use embassy_usb::msos::{self, windows_version};
 use embassy_usb::{Builder, UsbDevice};
 use embedded_hal_bus::spi::ExclusiveDevice;
@@ -37,6 +38,7 @@ use embedded_sdmmc::{
     Block, BlockDevice, BlockIdx, Mode, SdCard, ShortFileName, TimeSource, Timestamp, VolumeIdx,
     VolumeManager,
 };
+use msc_scsi::{Action, Cbw, CswStatus, Scsi};
 use static_cell::StaticCell;
 
 use dap_core::app::{App, AppConfig};
@@ -90,13 +92,187 @@ async fn usb_task(mut device: UsbDevice<'static, UsbDriver>) -> ! {
     device.run().await
 }
 
+/// The bulk endpoints of the MSC interface, named via the driver's associated
+/// types (the concrete OTG endpoint type is not worth spelling out).
+type MscEpIn = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointIn;
+type MscEpOut = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointOut;
+
+static MSC_CONTROL: StaticCell<MscControl> = StaticCell::new();
+
+/// Handles the two MSC class control requests on the mass-storage interface:
+/// **GET MAX LUN** (bRequest 0xFE → report one logical unit) and **Bulk-Only
+/// Mass Storage Reset** (0xFF → acknowledge). `usbstor`/the OS issues GET MAX LUN
+/// *before* any CBW; with no response embassy stalls it and the disk never
+/// initialises (the drive is recognized but stays offline).
+struct MscControl {
+    iface: u8,
+}
+impl embassy_usb::Handler for MscControl {
+    fn control_in<'a>(
+        &'a mut self,
+        req: embassy_usb::control::Request,
+        buf: &'a mut [u8],
+    ) -> Option<embassy_usb::control::InResponse<'a>> {
+        use embassy_usb::control::{InResponse, Recipient, RequestType};
+        if req.request_type == RequestType::Class
+            && req.recipient == Recipient::Interface
+            && req.index as u8 == self.iface
+            && req.request == 0xFE
+        {
+            buf[0] = 0; // bMaxLUN = 0 → a single logical unit
+            return Some(InResponse::Accepted(&buf[..1]));
+        }
+        None
+    }
+    fn control_out(
+        &mut self,
+        req: embassy_usb::control::Request,
+        _data: &[u8],
+    ) -> Option<embassy_usb::control::OutResponse> {
+        use embassy_usb::control::{OutResponse, Recipient, RequestType};
+        if req.request_type == RequestType::Class
+            && req.recipient == Recipient::Interface
+            && req.index as u8 == self.iface
+            && req.request == 0xFF
+        {
+            return Some(OutResponse::Accepted);
+        }
+        None
+    }
+}
+
+/// Write a Command Status Wrapper back to the host on the bulk-IN endpoint.
+async fn send_csw(ep_in: &mut MscEpIn, tag: u32, residue: u32, status: CswStatus) {
+    let mut csw = [0u8; msc_scsi::CSW_LEN];
+    msc_scsi::write_csw(tag, residue, status, &mut csw);
+    let _ = ep_in.write_transfer(&csw, false).await;
+}
+
+/// USB Mass Storage (#102) — the Bulk-Only Transport pump, read-only (Phase 1a).
+///
+/// Reads a CBW from bulk-OUT, dispatches it through the host-tested `msc-scsi`
+/// core, performs the data phase (small responses, or raw SD blocks via
+/// `vm.device()`), and returns a CSW on bulk-IN. READ(10) is served from the SD;
+/// WRITE(10) is drained + failed until Phase 1b adds writes + the single-owner
+/// handoff. Interleaved *reads* with the App's FAT are LBA-self-contained and
+/// corruption-safe on this cooperative executor; writes are not (hence 1b).
+#[embassy_executor::task]
+async fn msc_task(
+    mut ep_in: MscEpIn,
+    mut ep_out: MscEpOut,
+    vm: &'static DevVolumeMgr,
+    block_count: u32,
+) -> ! {
+    let mut scsi = Scsi::new_read_only(block_count);
+    obs::info!(
+        "msc: ready (read-only) — {=u32} blocks (~{=u32} MB)",
+        block_count,
+        block_count / 2048
+    );
+    let mut cbw_buf = [0u8; 64];
+    // Up to 16 blocks (8 KiB) per SD multi-block read — far fewer blocking SPI
+    // commands than reading one block at a time, so bulk-IN doesn't crawl while
+    // the host does 64 KiB READ(10)s.
+    const CHUNK: usize = 16;
+    let mut chunk: [Block; CHUNK] = core::array::from_fn(|_| Block::new());
+    loop {
+        ep_out.wait_enabled().await;
+        let n = match ep_out.read(&mut cbw_buf).await {
+            Ok(n) => n,
+            Err(_) => continue,
+        };
+        let Some(cbw) = Cbw::parse(&cbw_buf[..n]) else {
+            // Not a valid CBW — resync on the next packet (bring-up tolerant).
+            continue;
+        };
+        match scsi.dispatch(&cbw) {
+            Action::DataIn(data) => {
+                let send = (data.len() as u32).min(cbw.data_transfer_len) as usize;
+                let _ = ep_in.write_transfer(&data[..send], false).await;
+                send_csw(
+                    &mut ep_in,
+                    cbw.tag,
+                    cbw.data_transfer_len - send as u32,
+                    CswStatus::Passed,
+                )
+                .await;
+            }
+            Action::Read { lba, blocks } => {
+                let mut ok = lba.saturating_add(blocks) <= block_count;
+                let mut cur = lba;
+                let mut remaining = blocks;
+                'read: while ok && remaining > 0 {
+                    let n = remaining.min(CHUNK as u32) as usize;
+                    if vm
+                        .device(|dev| dev.read(&mut chunk[..n], BlockIdx(cur)))
+                        .is_err()
+                    {
+                        ok = false;
+                        break;
+                    }
+                    for b in &chunk[..n] {
+                        if ep_in.write_transfer(&b.contents, false).await.is_err() {
+                            ok = false;
+                            break 'read;
+                        }
+                    }
+                    cur += n as u32;
+                    remaining -= n as u32;
+                }
+                let status = if ok {
+                    CswStatus::Passed
+                } else {
+                    CswStatus::Failed
+                };
+                send_csw(&mut ep_in, cbw.tag, 0, status).await;
+            }
+            Action::Write { blocks, .. } => {
+                // Phase 1a is read-only: consume the host's data-out then fail.
+                let total = (blocks * msc_scsi::BLOCK_SIZE) as usize;
+                let mut got = 0usize;
+                let mut scratch = [0u8; 64];
+                while got < total {
+                    match ep_out.read(&mut scratch).await {
+                        Ok(k) => got += k,
+                        Err(_) => break,
+                    }
+                }
+                send_csw(&mut ep_in, cbw.tag, 0, CswStatus::Failed).await;
+            }
+            Action::NoData(status) => {
+                // The host may still have declared a data phase (e.g. a failed
+                // data-IN command). Satisfy it — an empty short IN packet, or
+                // drain the OUT data — before the CSW, or the host hangs / sees a
+                // BOT phase error and the disk never comes online.
+                match cbw.direction {
+                    msc_scsi::Direction::In => {
+                        let _ = ep_in.write_transfer(&[], false).await;
+                    }
+                    msc_scsi::Direction::Out => {
+                        let mut scratch = [0u8; 64];
+                        let mut got = 0u32;
+                        while got < cbw.data_transfer_len {
+                            match ep_out.read(&mut scratch).await {
+                                Ok(k) => got += k as u32,
+                                Err(_) => break,
+                            }
+                        }
+                    }
+                    msc_scsi::Direction::None => {}
+                }
+                send_csw(&mut ep_in, cbw.tag, cbw.data_transfer_len, status).await;
+            }
+        }
+    }
+}
+
 /// Build the USB device from `dap_core::identity` and spawn its run task.
 fn start_usb(
     spawner: &Spawner,
     otg: Peri<'static, peripherals::USB_OTG_HS>,
     dp: Peri<'static, peripherals::PA12>,
     dm: Peri<'static, peripherals::PA11>,
-) {
+) -> (MscEpIn, MscEpOut) {
     use dap_core::identity;
 
     // The USB pins are declared once in the dev-board profile (ADR 0007); log them
@@ -164,6 +340,25 @@ fn start_usb(
     let webusb_state = WEBUSB_STATE.init(web_usb::State::new());
     WebUsb::configure(&mut builder, webusb_state, webusb_cfg);
 
+    // --- Mass Storage interface (#102) -----------------------------------
+    // A second function: USB Mass Storage, SCSI transparent command set,
+    // Bulk-Only Transport (class 0x08 / subclass 0x06 / protocol 0x50), with one
+    // bulk-IN + one bulk-OUT endpoint (64-byte FS packets). Windows/macOS/Linux
+    // bind their native mass-storage driver to it. The endpoints are handed to
+    // `msc_task` (spawned once the SD has mounted) to run the BOT pump.
+    let (msc_in, msc_out, msc_iface) = {
+        let mut func = builder.function(0x08, 0x06, 0x50);
+        let mut iface = func.interface();
+        let num = iface.interface_number().0;
+        let mut alt = iface.alt_setting(0x08, 0x06, 0x50, None);
+        let ep_in = alt.endpoint_bulk_in(None, 64);
+        let ep_out = alt.endpoint_bulk_out(None, 64);
+        (ep_in, ep_out, num)
+    };
+    // Register the MSC class control handler (GET MAX LUN / reset) — required for
+    // the host to bring the disk online.
+    builder.handler(MSC_CONTROL.init(MscControl { iface: msc_iface }));
+
     let device = builder.build();
     // embassy-executor 0.10: calling the task fn claims a pool slot and returns
     // `Result<SpawnToken, _>`; `Spawner::spawn(token)` then enqueues it (`-> ()`).
@@ -181,6 +376,7 @@ fn start_usb(
         }
         Err(_) => obs::error!("usb: task pool exhausted; device not started"),
     }
+    (msc_in, msc_out)
 }
 
 /// A fixed timestamp source for the FAT layer. FAT records a write time on every
@@ -670,7 +866,9 @@ async fn main(spawner: Spawner) {
 
     // Bring USB up FIRST, before storage — so the board enumerates as "Soul Audio
     // Listener" (#100) even when the SD fails to mount and the board parks below.
-    start_usb(&spawner, p.USB_OTG_HS, p.PA12, p.PA11);
+    // The MSC bulk endpoints come back here; `msc_task` is spawned once the SD
+    // has mounted (below), so the mass-storage drive only appears with media.
+    let (msc_in, msc_out) = start_usb(&spawner, p.USB_OTG_HS, p.PA12, p.PA11);
 
     // --- Storage slice bring-up: probe the PmodMicroSD over SPI3 ---
     // Pins are declared once in the dev-board profile `dap_hw_spec::devboard::SD_SPI3`
@@ -712,6 +910,16 @@ async fn main(spawner: Spawner) {
     // (embedded-sdmmc won't open a volume twice). Best-effort; failures are
     // logged, not fatal.
     write_device_json(vm);
+
+    // Now that the SD has mounted, start the USB mass-storage pump (#102): the
+    // host sees a removable drive. `msc_task` reads raw blocks through the shared
+    // `vm.device()`. Read-only in Phase 1a (so interleaving with the App's FAT
+    // reads is corruption-safe); Phase 1b adds writes + the single-owner handoff.
+    let msc_blocks = vm.device(|dev| dev.num_blocks()).map(|c| c.0).unwrap_or(0);
+    match msc_task(msc_in, msc_out, vm, msc_blocks) {
+        Ok(token) => spawner.spawn(token),
+        Err(_) => obs::error!("msc: task pool exhausted; mass storage not started"),
+    }
 
     // Dev-only storage benchmark (feature `bench`): TTFB + sustained throughput over RTT,
     // reading the largest file via the shared `&'static` VolumeManager. Run HERE, before
