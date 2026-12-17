@@ -133,7 +133,7 @@ From `dap/`:
 
 ## Deferred (follow-ups, not this session)
 
-- **#100 on-board enumeration validation** (hardware-blocked): flash the identity firmware, confirm it enumerates as **Soul Audio Listener** with the right VID/PID/serial/bcdDevice on Windows/macOS/`lsusb -v`, and that a host app reads productName/serialNumber/deviceVersion. Includes the actual `embassy_usb::Config` wiring + USB clock/OTG bring-up.
+- **#100 USB enumeration: IMPLEMENTED + RTT-validated 2026-12-17** (see the "USB enumeration landed" section below). Remaining: on-PC confirmation over CN13 (WinUSB bind on Windows / `lsusb -v` on Linux / System Information on macOS / Chrome WebUSB on VID 0x1209).
 - **Hard free-space gate + reservation enforcement:** surface FAT free-cluster count through `storage-fat32` (or walk the FAT) so the board can refuse to write / actively reserve `DEVICE_FILE_RESERVE_BYTES` below full; pair it with the Soul Audio Player import flow honoring the same reserve.
 - **Production PID:** open the pid.codes PR; flip `ProductionReadiness` to `Assigned` (the §E gate forces the update).
 
@@ -167,3 +167,14 @@ A follow-up robustness/anti-pattern/drift pass (self-review + an independent adv
 - **`build.rs`** uses `git status --porcelain --untracked-files=no` so `git_dirty` matches `git describe --dirty` (an untracked file no longer gives contradictory provenance).
 - **Gate de-drifted:** `cargo xtask verify` now **reads** the thumbv7em rustflags from `.cargo/config.toml` at runtime (instead of a hand-copied const), so a flag added to config is honored, not dropped.
 - **New drift/robustness gates** in `usb_identity.rs`: bcd saturation, no-git valid-JSON (`null` path), special-char escaping round-trip, identity strings ASCII/JSON-safe/length-bounded, 8.3 path + schema pin, full-width-hex serial. Full `cargo xtask verify` green (incl. the `thumbv7em` cross-link).
+
+## USB enumeration landed (#100) — 2026-12-17
+
+The embassy-usb wiring the original scope deferred was implemented + hardware-validated once flashing was authorized:
+
+- **Peripheral/clock:** OTG-FS on **CN13 / PA11(DM)/PA12(DP)** — the H7A3's single OTG instance is named `USB_OTG_HS` in the PAC but runs the internal FS PHY here, so `Driver::new_fs`. 48 MHz from **HSI48** (`config.rcc.hsi48` + `mux.usbsel = HSI48`; no HSE on the board), `vbus_detection = false`. Independent of the SPI3/PER clock.
+- **Descriptor from identity:** `embassy_usb::Config` built from `dap_core::identity` — VID 0x1209 / PID 0x0001 / product / manufacturer / serial from the 96-bit UID / `device_release = bcd_device_current()`; `bcd_usb` = USB 2.1 (0x0210).
+- **Cross-platform classes:** a vendor-class (0xFF) interface with **MS-OS-2.0 `WINUSB` CompatibleId** (Windows auto-binds WinUSB, no .inf) + a **WebUSB BOS platform capability** (Chrome WebUSB on Linux/macOS/Windows; vendor interface is directly libusb-accessible on Linux/macOS). `embassy-usb` pinned to `0.6` (newest on the `embassy-usb-driver ^0.2` line `embassy-stm32` 0.6 provides; 0.7 needs driver 0.3).
+- **Spawned before storage**, so enumeration is independent of the (flaky, hand-wired) SD bus.
+- **Hardware-validated (RTT):** `usb: device up — Soul Audio Listener VID=1209 PID=0001 serial=<UID>`, boot doctor green, no HardFault (HSI48 + OTG init OK). On-PC confirmation over CN13 (WinUSB bind / `lsusb -v` / macOS System Information / Chrome WebUSB) is the user's check.
+- **Connector-agnostic held:** identity named no connector; CN13 (micro-AB on the dev board) → USB-C in production stays a `dap_hw_spec::usb` fact.
