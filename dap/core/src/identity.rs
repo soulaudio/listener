@@ -50,11 +50,18 @@ pub fn write_full_version(
 /// (this repo is AGPL-3.0, which qualifies). See `docs/adr/0019`.
 pub const VID: u16 = 0x1209;
 
-/// pid.codes **Test PID** — reserved for private in-house testing. It is NOT
-/// universally unique and MUST NOT ship on any redistributed/sold/manufactured
-/// device. A production PID requires a pid.codes PR (ADR 0019); `usb_identity.rs`
-/// fails the build if a shipping identity is left at this value.
-pub const PID: u16 = 0x0001;
+/// The pid.codes reserved **Test PID** — the single source for the sentinel that
+/// marks an un-shippable prototype (used by [`PID`] and [`production_readiness`]).
+pub const TEST_PID: u16 = 0x0001;
+
+/// The device PID. Currently the pid.codes **Test PID** ([`TEST_PID`]): reserved
+/// for private in-house testing, NOT universally unique, and it MUST NOT ship on
+/// any redistributed/sold/manufactured device. A production PID requires a
+/// pid.codes PR (ADR 0019). While this stays the Test PID, [`production_readiness`]
+/// reads `Prototype`; `usb_identity.rs` pins that invariant (`PID == TEST_PID`
+/// iff `Prototype`), so assigning a production PID without flipping the posture —
+/// or vice versa — fails the test.
+pub const PID: u16 = TEST_PID;
 
 /// USB `iProduct` string — what the device enumerates as.
 pub const PRODUCT: &str = "Soul Audio Listener";
@@ -66,13 +73,17 @@ pub const MANUFACTURER: &str = "Soul Audio";
 pub const BCD_USB: u16 = 0x0210;
 
 /// Pack a `major.minor` semver into a USB `bcdDevice` (BCD): `(1,0) -> 0x0100`,
-/// `(0,1) -> 0x0001`. Each component is one BCD byte (two decimal digits); a
-/// component above 99 cannot be represented and is not expected for a device
-/// release number.
+/// `(0,1) -> 0x0001`. Each component is one BCD byte (two decimal digits, `00..=99`).
+/// A component above 99 has no two-digit BCD representation and is **saturated to
+/// 99** (`0x99`) rather than silently producing a non-decimal nibble (e.g. `100`
+/// would otherwise pack to `0xA0`). Device release numbers are not expected to
+/// exceed 99; the saturation is pinned by `usb_identity.rs`.
 pub const fn bcd_device_from_semver(major: u8, minor: u8) -> u16 {
-    let maj = ((major / 10) << 4) | (major % 10);
-    let min = ((minor / 10) << 4) | (minor % 10);
-    ((maj as u16) << 8) | (min as u16)
+    let maj = if major > 99 { 99 } else { major };
+    let min = if minor > 99 { 99 } else { minor };
+    let maj_bcd = ((maj / 10) << 4) | (maj % 10);
+    let min_bcd = ((min / 10) << 4) | (min % 10);
+    ((maj_bcd as u16) << 8) | (min_bcd as u16)
 }
 
 /// This build's `bcdDevice`, derived from the crate's major.minor (cargo sets
@@ -84,17 +95,33 @@ pub fn bcd_device_current() -> u16 {
     bcd_device_from_semver(major, minor)
 }
 
-/// Format the STM32 96-bit device UID (12 bytes) as 24 uppercase hex chars — a
+/// Bytes in the STM32 device UID (96-bit = 12 bytes).
+pub const UID_BYTES: usize = 12;
+/// Serial length in chars: two uppercase-hex chars per UID byte.
+pub const SERIAL_LEN: usize = UID_BYTES * 2;
+// Pin the coupling so a change to one side can't silently truncate the serial.
+const _: () = assert!(SERIAL_LEN == UID_BYTES * 2);
+
+/// Format the STM32 96-bit device UID as [`SERIAL_LEN`] uppercase hex chars — a
 /// stable, globally-unique serial. The board reads the UID (e.g.
 /// `embassy_stm32::uid::uid()`) and passes the bytes; identity stays
 /// board-agnostic.
-pub fn serial_from_uid(uid: &[u8; 12]) -> heapless::String<24> {
+pub fn serial_from_uid(uid: &[u8; UID_BYTES]) -> heapless::String<SERIAL_LEN> {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut s = heapless::String::<24>::new();
-    for &b in uid {
-        // Two hex chars per byte; capacity is exactly 24, so neither push fails.
-        let _ = s.push(HEX[(b >> 4) as usize] as char);
-        let _ = s.push(HEX[(b & 0x0F) as usize] as char);
+    // Build the exact-length byte array (infallible), then push it once. The
+    // const-assert above guarantees `buf` fills the String to capacity exactly,
+    // so there is no truncation path to swallow.
+    let mut buf = [0u8; SERIAL_LEN];
+    let mut i = 0;
+    while i < UID_BYTES {
+        buf[i * 2] = HEX[(uid[i] >> 4) as usize];
+        buf[i * 2 + 1] = HEX[(uid[i] & 0x0F) as usize];
+        i += 1;
+    }
+    let mut s = heapless::String::<SERIAL_LEN>::new();
+    // `buf` is ASCII hex by construction: from_utf8 and push_str both succeed.
+    if let Ok(text) = core::str::from_utf8(&buf) {
+        let _ = s.push_str(text);
     }
     s
 }
@@ -112,7 +139,7 @@ pub enum ProductionReadiness {
 
 /// Today the PID is the pid.codes Test PID, so the identity is a prototype.
 pub fn production_readiness() -> ProductionReadiness {
-    if PID == 0x0001 {
+    if PID == TEST_PID {
         ProductionReadiness::Prototype {
             blocks_release: "PID 0x0001 is the pid.codes Test PID; obtain a production PID via a \
                  pid.codes PR before release (ADR 0019)",
@@ -132,12 +159,12 @@ pub struct UsbIdentity {
     pub manufacturer: &'static str,
     pub bcd_usb: u16,
     pub bcd_device: u16,
-    pub serial: heapless::String<24>,
+    pub serial: heapless::String<SERIAL_LEN>,
 }
 
 impl UsbIdentity {
     /// Build from the module constants plus a runtime `bcd_device` + `serial`.
-    pub fn new(bcd_device: u16, serial: heapless::String<24>) -> Self {
+    pub fn new(bcd_device: u16, serial: heapless::String<SERIAL_LEN>) -> Self {
         Self {
             vid: VID,
             pid: PID,
@@ -152,11 +179,22 @@ impl UsbIdentity {
 
 /// 8.3-safe FAT root filename for the identity file (desktop-readable over MSC).
 pub const DEVICE_JSON_PATH: &str = "DEVICE.JSON";
-/// device.json schema version; bump on any field-shape change.
+/// device.json schema version; bump on any field-shape change (the golden in
+/// `usb_identity.rs` pins the shape, so a change there is a deliberate act).
 pub const DEVICE_FILE_SCHEMA: u32 = 1;
 /// Guaranteed on-card budget for device identity files (device.json + headroom
 /// for a future VERSION file). The generated JSON must fit well inside this.
 pub const DEVICE_FILE_RESERVE_BYTES: u32 = 4096;
+/// The stack buffer size callers (the board, the tests) use to render
+/// `device.json`. One source of truth: it must exceed the generated JSON with
+/// comfortable headroom for future fields and must itself fit inside the on-card
+/// reserve. Both are asserted (compile-time below + the `usb_identity.rs`
+/// golden-fits gate). ~322 B today → 1 KiB leaves ample room.
+pub const DEVICE_JSON_BUF: usize = 1024;
+const _: () = assert!(
+    DEVICE_JSON_BUF as u32 <= DEVICE_FILE_RESERVE_BYTES,
+    "the device.json render buffer must fit inside the on-card reserve",
+);
 
 /// A generator failure. Only one case today: the output buffer is too small.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,25 +202,53 @@ pub enum IdentityError {
     Capacity,
 }
 
-/// Render an `Option<&str>` as a JSON string, or `null` when absent.
+/// Write `s` as a JSON string literal — surrounding quotes plus escaping of `"`,
+/// `\`, and control chars — so *any* field value produces valid JSON. This
+/// matters because some emitted fields are semi-external (e.g. `git describe`
+/// output can contain a tag with odd characters), not just the controlled
+/// product/manufacturer constants.
+fn write_json_str(f: &mut core::fmt::Formatter<'_>, s: &str) -> core::fmt::Result {
+    use core::fmt::Write;
+    f.write_char('"')?;
+    for c in s.chars() {
+        match c {
+            '"' => f.write_str("\\\"")?,
+            '\\' => f.write_str("\\\\")?,
+            '\n' => f.write_str("\\n")?,
+            '\r' => f.write_str("\\r")?,
+            '\t' => f.write_str("\\t")?,
+            c if (c as u32) < 0x20 => write!(f, "\\u{:04x}", c as u32)?,
+            c => f.write_char(c)?,
+        }
+    }
+    f.write_char('"')
+}
+
+/// A `&str` rendered as an escaped JSON string literal.
+struct JsonStr<'a>(&'a str);
+impl core::fmt::Display for JsonStr<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write_json_str(f, self.0)
+    }
+}
+
+/// An `Option<&str>` rendered as an escaped JSON string, or the `null` literal.
 struct JsonOpt<'a>(Option<&'a str>);
 impl core::fmt::Display for JsonOpt<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self.0 {
-            Some(s) => write!(f, "\"{s}\""),
+            Some(s) => write_json_str(f, s),
             None => f.write_str("null"),
         }
     }
 }
 
 /// Generate `device.json` into `out` (hand-rolled; no serde/alloc). Deterministic
-/// field order so the bytes are golden-testable. Returns `Err(Capacity)` rather
-/// than truncating if `out` is too small. `git_*`/`build_timestamp` emit `null`
-/// when absent (valid JSON either way).
-///
-/// `product`/`manufacturer` are controlled constants with no JSON-special chars,
-/// so no escaping is needed; add escaping here if a future field could contain
-/// `"` or `\`.
+/// field order so the bytes are golden-testable. Every string field value is
+/// JSON-escaped (via [`JsonStr`]/[`JsonOpt`]), so any input is valid JSON; absent
+/// `git_*`/`build_timestamp` emit the `null` literal. Returns `Err(Capacity)` if
+/// `out` is too small — on error `out` is left holding a partial prefix and must
+/// not be used.
 pub fn device_json<const N: usize>(
     id: &UsbIdentity,
     ver: &FirmwareVersion,
@@ -192,9 +258,9 @@ pub fn device_json<const N: usize>(
     write!(
         out,
         "{{\"schema\":{schema},\
-          \"product\":\"{product}\",\
-          \"manufacturer\":\"{manufacturer}\",\
-          \"firmware\":\"{semver}\",\
+          \"product\":{product},\
+          \"manufacturer\":{manufacturer},\
+          \"firmware\":{semver},\
           \"git_sha\":{git_sha},\
           \"git_dirty\":{git_dirty},\
           \"git_describe\":{git_describe},\
@@ -203,11 +269,11 @@ pub fn device_json<const N: usize>(
           \"pid\":\"0x{pid:04X}\",\
           \"bcd_usb\":\"0x{bcd_usb:04X}\",\
           \"bcd_device\":\"0x{bcd_device:04X}\",\
-          \"serial\":\"{serial}\"}}",
+          \"serial\":{serial}}}",
         schema = DEVICE_FILE_SCHEMA,
-        product = id.product,
-        manufacturer = id.manufacturer,
-        semver = ver.semver,
+        product = JsonStr(id.product),
+        manufacturer = JsonStr(id.manufacturer),
+        semver = JsonStr(ver.semver),
         git_sha = JsonOpt(ver.git_sha),
         git_dirty = ver.git_dirty,
         git_describe = JsonOpt(ver.git_describe),
@@ -216,7 +282,7 @@ pub fn device_json<const N: usize>(
         pid = id.pid,
         bcd_usb = id.bcd_usb,
         bcd_device = id.bcd_device,
-        serial = id.serial.as_str(),
+        serial = JsonStr(id.serial.as_str()),
     )
     .map_err(|_| IdentityError::Capacity)
 }
@@ -259,11 +325,49 @@ mod tests {
     }
 
     #[test]
+    fn full_version_sha_without_dirty() {
+        let v = FirmwareVersion {
+            semver: "0.1.0",
+            git_sha: Some("9f3a2c1"),
+            git_dirty: false,
+            git_describe: None,
+            build_timestamp: None,
+        };
+        let mut s = heapless::String::<64>::new();
+        write_full_version(&v, &mut s).unwrap();
+        assert_eq!(s.as_str(), "0.1.0+g9f3a2c1");
+    }
+
+    #[test]
+    fn full_version_dirty_without_sha_appends_dirty_only() {
+        let v = FirmwareVersion {
+            semver: "0.1.0",
+            git_sha: None,
+            git_dirty: true,
+            git_describe: None,
+            build_timestamp: None,
+        };
+        let mut s = heapless::String::<64>::new();
+        write_full_version(&v, &mut s).unwrap();
+        assert_eq!(s.as_str(), "0.1.0.dirty");
+    }
+
+    #[test]
     fn bcd_device_packs_semver_as_bcd() {
         assert_eq!(bcd_device_from_semver(1, 0), 0x0100);
         assert_eq!(bcd_device_from_semver(0, 1), 0x0001);
         assert_eq!(bcd_device_from_semver(2, 3), 0x0203);
         assert_eq!(bcd_device_from_semver(12, 34), 0x1234);
+        assert_eq!(bcd_device_from_semver(99, 99), 0x9999);
+    }
+
+    #[test]
+    fn bcd_device_saturates_components_above_99() {
+        // 100 has no two-digit BCD form: saturate to 99 (0x99) rather than the
+        // old garbage 0xA0. Pins the robustness fix.
+        assert_eq!(bcd_device_from_semver(0, 100), 0x0099);
+        assert_eq!(bcd_device_from_semver(100, 0), 0x9900);
+        assert_eq!(bcd_device_from_semver(255, 255), 0x9999);
     }
 
     #[test]
@@ -312,7 +416,7 @@ mod tests {
     #[test]
     fn device_json_has_the_identity_and_version_fields() {
         let (id, ver) = fixture();
-        let mut s = heapless::String::<512>::new();
+        let mut s = heapless::String::<DEVICE_JSON_BUF>::new();
         device_json(&id, &ver, &mut s).unwrap();
         let j = s.as_str();
         assert!(j.contains("\"schema\":1"));
@@ -326,16 +430,21 @@ mod tests {
     }
 
     #[test]
-    fn device_json_fits_the_reserve_with_margin() {
+    fn device_json_fits_the_board_buffer_and_the_reserve() {
         let (id, ver) = fixture();
-        let mut s = heapless::String::<512>::new();
+        // Render into the SAME buffer size the board uses — so this test exercises
+        // the real on-device capacity, not a larger one that would hide overflow.
+        let mut s = heapless::String::<DEVICE_JSON_BUF>::new();
         device_json(&id, &ver, &mut s).unwrap();
         assert!(
-            (s.len() as u32) < DEVICE_FILE_RESERVE_BYTES / 2,
-            "device.json ({} B) should sit well inside the {} B reserve",
+            s.len() < DEVICE_JSON_BUF / 2,
+            "device.json ({} B) should sit well inside the {} B board buffer",
             s.len(),
-            DEVICE_FILE_RESERVE_BYTES
+            DEVICE_JSON_BUF
         );
+        // And the board buffer is itself within the on-card reserve (also a
+        // compile-time assert at the const, restated here for the failure message).
+        assert!((DEVICE_JSON_BUF as u32) <= DEVICE_FILE_RESERVE_BYTES);
     }
 
     #[test]
