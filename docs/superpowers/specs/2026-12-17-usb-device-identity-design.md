@@ -67,7 +67,7 @@ In `identity`:
 
 ### A3 — `device.json` generator + reserve (#97)
 In `identity` (submodule `identity::device_file` is fine):
-- `pub const DEVICE_JSON_PATH: &str = "DEVICE.JSON";` (FAT 8.3-safe; see board note), `pub const DEVICE_FILE_SCHEMA: u32 = 1;`
+- `pub const DEVICE_JSON_PATH: &str = "DEVICE.JSN";` (JSON content; 8.3-legal name — `.json` is a 4-char extension `embedded-sdmmc` 0.10 cannot write, see board note), `pub const DEVICE_FILE_SCHEMA: u32 = 1;`
 - `pub const DEVICE_FILE_RESERVE_BYTES: u32 = 4096;` — the guaranteed on-card budget for device identity files (device.json + headroom for a future `VERSION`/growth). One FAT cluster is typically ≥ this; the file itself is a few hundred bytes.
 - `device_json(id: &UsbIdentity, ver: &FirmwareVersion, out: &mut heapless::String<N>) -> Result<(), IdentityError>` — hand-rolled JSON (no serde): product name, firmware semver + git describe + git sha + dirty + build timestamp, serial, `schema_version`. Deterministic field order (golden-testable). `N` sized to the reserve with margin (e.g. `heapless::String<512>`); returns `Err` on capacity overflow rather than truncating.
 - The generator is pure and storage-agnostic — the board owns the actual write.
@@ -128,7 +128,7 @@ From `dap/`:
 ## H. Risks & fallbacks
 
 - **`vergen-gix` supply-chain (`cargo-deny` / `cargo-vet`):** `gix` is a large build-dep tree. It must pass `deny.toml` (advisories/bans) and get `cargo-vet` audit entries (`supply-chain/audits.toml`) — build-deps are host-only but still resolved by cargo-deny. **Fallback:** a minimal hand-rolled `build.rs` that reads `.git/HEAD` + the packed ref itself (no new runtime/build dep) to emit the SHA, dropping only the `git describe` niceties. Try vergen-gix first; report exactly what the gates require before committing to it.
-- **device.json path 8.3 vs long name:** `embedded-sdmmc` 0.10 writes 8.3 + VFAT LFN; `DEVICE.JSON` is 8.3-legal and desktop-readable, so use it to avoid LFN edge cases. (A lowercase `device.json` LFN is a later nicety.)
+- **device.json path 8.3 vs long name:** `embedded-sdmmc` 0.10 writes **only 8.3** short names (LFN is read-only). `DEVICE.JSON` is NOT 8.3-legal — `.JSON` is a 4-char extension, rejected with `NameTooLong`, so the board write would silently fail (caught by the hardening pass, see outcomes). The file is written as **`DEVICE.JSN`** (JSON content, 8.3-legal); a real `device.json` long name awaits LFN-write support in `storage-fat32`.
 - **UID read on H7A3:** reading the 96-bit UID on the board is a small `unsafe`-free peripheral/const-address read in `board-h7a3` (or via embassy-stm32's `uid()` if exposed); it stays board-side, identity takes the bytes.
 
 ## Deferred (follow-ups, not this session)
@@ -153,3 +153,17 @@ Green: full `dap` workspace test suite (all crates, incl. 9 identity unit tests 
 
 - **Nested-worktree cargo-config merge:** this worktree lives at `listener/.claude/worktrees/…`, *inside* the main checkout, so cargo's config discovery walks up and merges the main checkout's root `.cargo/config.toml` with the worktree's own — both set `rustflags = [-Tlink.x, -Tdefmt.x]`, which cargo *joins*, so `-Tlink.x` appears twice and a `cargo build` for the target fails `region 'FLASH' already defined`. This blocks `cargo xtask verify`'s two `thumbv7em` cross-**build** steps (board + the untouched `eink-ui`). Proven not to be a code issue: the board links cleanly from the board dir with `RUSTFLAGS="-C link-arg=-Tlink.x -C link-arg=-Tdefmt.x"` (env rustflags replace, not join). A flat CI checkout (one root config) is unaffected. A directory-junction fix also papers over the sibling `soul-audio-core` path dep for the same nesting reason.
 - **Pre-existing root advisory:** `cargo deny` on the *root* workspace flags an `anyhow` RUSTSEC advisory in `xtask` (anyhow 1.0.101 → ≥1.0.103). This branch touches no `xtask`/root-lock/`anyhow` files; it is pre-existing and out of scope here.
+
+## Hardening pass (2026-12-17)
+
+A follow-up robustness/anti-pattern/drift pass (self-review + an independent adversarial reviewer). Changes:
+
+- **Real bug caught by a new gate — the board would never have written the file.** `DEVICE.JSON` is not 8.3-legal (`.JSON` = 4 chars), and `embedded-sdmmc` 0.10 writes only 8.3, so `open_file_in_dir` would return `NameTooLong`. Renamed to **`DEVICE.JSN`** (writable); a real `device.json` awaits LFN-write support.
+- **`bcd_device_from_semver` saturates** components > 99 to `0x99` (was silent `0xA0`-style garbage).
+- **`device.json` string fields are JSON-escaped** (`"`, `\`, control chars) — semi-external values like `git describe` can no longer emit invalid JSON.
+- **Durability:** the board logs `wrote` only after `write` **and** `close_file` succeed (embedded-sdmmc commits the dir entry on close); a failed flush now logs "not committed", not success.
+- **Single source of truth for size:** one `DEVICE_JSON_BUF` (1 KiB) used by the board and tests, const-asserted ≤ the on-card reserve; the old "fits" test asserted an unreachable 2 KiB bound against a 512 B buffer.
+- **`serial_from_uid`** builds via a fixed array with a `UID_BYTES`↔`SERIAL_LEN` coupling const-assert (no silent-truncation path); `TEST_PID` const removes the `0x0001` magic-number duplication.
+- **`build.rs`** uses `git status --porcelain --untracked-files=no` so `git_dirty` matches `git describe --dirty` (an untracked file no longer gives contradictory provenance).
+- **Gate de-drifted:** `cargo xtask verify` now **reads** the thumbv7em rustflags from `.cargo/config.toml` at runtime (instead of a hand-copied const), so a flag added to config is honored, not dropped.
+- **New drift/robustness gates** in `usb_identity.rs`: bcd saturation, no-git valid-JSON (`null` path), special-char escaping round-trip, identity strings ASCII/JSON-safe/length-bounded, 8.3 path + schema pin, full-width-hex serial. Full `cargo xtask verify` green (incl. the `thumbv7em` cross-link).
