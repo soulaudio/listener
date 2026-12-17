@@ -139,6 +139,49 @@ fn severity_word(h: Health) -> &'static str {
     }
 }
 
+/// A sink that persists the boot diagnostic report so the Soul Audio Player
+/// companion app can read it — on the device, a file on the SD card.
+///
+/// This is the one hardware-specific half of the healthcheck UX: the report
+/// *content* is built host-side by [`diagnostic_report`], and *whether* to write
+/// it is decided host-side by [`persist_diagnostic`]; the implementor only has to
+/// commit the bytes (the board writes `SOULDIAG.TXT` via its filesystem; a host
+/// test records them in memory). Kept off [`crate::app::App`]'s port set on
+/// purpose — it is a boot-time concern, not a per-tick one, so the caller passes
+/// a sink to [`persist_diagnostic`] directly.
+pub trait DiagnosticSink {
+    /// What can go wrong committing the report (an I/O error on the device).
+    type Error;
+
+    /// Persist `report`, replacing any previous one.
+    ///
+    /// # Errors
+    /// Implementation-defined — typically a filesystem/I-O failure.
+    fn write_report(&mut self, report: &str) -> Result<(), Self::Error>;
+}
+
+/// Write the boot diagnostic report through `sink` **iff** the system is not
+/// fully healthy; a healthy boot writes nothing and returns `Ok(false)`.
+///
+/// Returns `Ok(true)` when a report was written. The board calls this once, right
+/// after [`crate::app::App::run_doctor`], so a degraded/failed boot always leaves
+/// a report for the companion app alongside the on-screen diagnostic code.
+///
+/// # Errors
+/// Propagates `sink`'s error if the write fails.
+pub fn persist_diagnostic<S: DiagnosticSink>(
+    health: &SystemHealth,
+    firmware: &str,
+    sink: &mut S,
+) -> Result<bool, S::Error> {
+    if health.worst().is_ok() {
+        return Ok(false);
+    }
+    let report = diagnostic_report(health, firmware);
+    sink.write_report(&report)?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,5 +244,60 @@ mod tests {
         assert!(report.contains("worst: failed"));
         assert!(report.contains("audio: ok"));
         assert!(report.contains("storage: failed (card not found)"));
+    }
+
+    struct MockSink {
+        written: Option<String<REPORT_CAP>>,
+        fail: bool,
+    }
+    impl MockSink {
+        fn new() -> Self {
+            Self {
+                written: None,
+                fail: false,
+            }
+        }
+    }
+    impl DiagnosticSink for MockSink {
+        type Error = ();
+        fn write_report(&mut self, report: &str) -> Result<(), ()> {
+            if self.fail {
+                return Err(());
+            }
+            let mut s = String::new();
+            let _ = s.push_str(report);
+            self.written = Some(s);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn persist_writes_the_report_on_a_failed_boot() {
+        let mut sys = SystemHealth::new();
+        sys.push("storage", Health::Failed("card not found"));
+        let mut sink = MockSink::new();
+        assert_eq!(persist_diagnostic(&sys, "0.1.0", &mut sink), Ok(true));
+        let written = sink.written.expect("a report was written");
+        assert!(written.contains("code: E-STORAGE-02"), "report = {written}");
+    }
+
+    #[test]
+    fn persist_is_a_no_op_on_a_healthy_boot() {
+        let mut sys = SystemHealth::new();
+        sys.push("storage", Health::Ok);
+        let mut sink = MockSink::new();
+        assert_eq!(persist_diagnostic(&sys, "0.1.0", &mut sink), Ok(false));
+        assert!(sink.written.is_none(), "a healthy boot writes nothing");
+    }
+
+    #[test]
+    fn persist_propagates_a_sink_error() {
+        let mut sys = SystemHealth::new();
+        sys.push("storage", Health::Failed("x"));
+        let mut sink = MockSink {
+            written: None,
+            fail: true,
+        };
+        assert_eq!(persist_diagnostic(&sys, "0.1.0", &mut sink), Err(()));
     }
 }
