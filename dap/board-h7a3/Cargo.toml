@@ -31,7 +31,7 @@ display-bringup = ["hardware", "dep:epd-ssd167x", "dep:eink-content", "dep:embas
 # On-hardware e-ink benchmark runner: times each refresh mode and emits BENCH_* RTT
 # lines the host `cargo xtask bench` parses. Reuses the display-bringup deps; when on,
 # it runs instead of the display-bringup one-shot.
-eink-bench = ["display-bringup"]
+eink-bench = ["display-bringup", "dep:embedded-graphics"]
 hardware = ["dep:embassy-executor", "dep:embassy-time", "dep:embassy-stm32",
             "dep:cortex-m-rt", "dep:cortex-m", "dep:defmt", "dep:defmt-rtt", "dep:panic-probe",
             "dep:soul-audio-core", "dep:static_cell", "dep:dap-core", "dep:dap-hw-spec",
@@ -111,6 +111,8 @@ eink-content = { path = "../eink-content", optional = true }
 # `adapter::BlockingAsync` wraps the blocking SPI1 into the async SpiBus the driver
 # needs — avoids the DMA async constructor's `bind_interrupts!` (unsafe, forbidden here).
 embassy-embedded-hal = { version = "0.6", optional = true }
+# Geometry types (Rectangle/Point/Size) for the eink-bench a2_tiny windowed refresh.
+embedded-graphics = { version = "0.8.1", optional = true }
 # The board-agnostic Storage adapter (SdStorage/SdSource over any BlockDevice) — the
 # REUSED file logic. The board only supplies the concrete SPI block device above; the
 # production board swaps that and keeps this unchanged.

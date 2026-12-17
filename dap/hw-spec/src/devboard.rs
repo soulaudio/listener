@@ -121,10 +121,12 @@ pub const DISPLAY_SPI1: &[DevPin] = &[
     },
 ];
 
-/// Display SPI clock, Hz. 2 MHz is conservative for the hand-wired jumper bus (the
-/// SSD1677 tolerates ≤20 MHz write; a proven build ran ~2.65 Mbit/s). Refresh, not
-/// clock, dominates the ~3 s full update. Raise only on a soldered link.
-pub const DISPLAY_SPI_HZ: u32 = 2_000_000;
+/// Display SPI clock, Hz. The SSD1677 tolerates ≤20 MHz write; 8 MHz is a measured,
+/// verified step up from the original 2 MHz that keeps margin on the hand-wired jumper
+/// bus (write-only, no MISO to misread) while cutting the full-frame upload from ~67 ms
+/// to ~17 ms. Refresh waveform (BUSY) still dominates; raise further only on a soldered
+/// link after re-verifying the panel paints cleanly (`cargo xtask bench` + camera).
+pub const DISPLAY_SPI_HZ: u32 = 8_000_000;
 
 #[cfg(test)]
 mod tests {
@@ -139,6 +141,6 @@ mod tests {
         assert_eq!(DevPin::lookup(DISPLAY_SPI1, "RST"), Some("PA6"));
         assert_eq!(DevPin::lookup(DISPLAY_SPI1, "BUSY"), Some("PB9"));
         assert_eq!(DISPLAY_SPI1.len(), 6);
-        assert_eq!(DISPLAY_SPI_HZ, 2_000_000);
+        assert_eq!(DISPLAY_SPI_HZ, 8_000_000);
     }
 }

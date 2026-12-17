@@ -9,6 +9,8 @@ use embassy_stm32::spi::{Config as SpiConfig, Spi};
 use embassy_stm32::time::Hertz;
 use embassy_stm32::Peri;
 use embassy_time::{Delay, Duration, Instant, Timer};
+use embedded_graphics::prelude::{Point, Size};
+use embedded_graphics::primitives::Rectangle;
 use embedded_hal_bus::spi::ExclusiveDevice;
 
 use epd_ssd167x::{DisplayDriver, Ssd167x, Waveshare37};
@@ -142,6 +144,29 @@ pub async fn run(
         "BENCH_MODE mode=partial_full busy_asserted={=bool}",
         busy_ok
     );
+
+    // --- a2_tiny: windowed A2 (the interactive now-playing tick) ---
+    // A small 64x32 window (8-px-X-aligned) isolates the A2 waveform time from the
+    // full-frame upload — the real cost of a 1 Hz progress/time tick.
+    let tiny = Rectangle::new(Point::new(104, 224), Size::new(64, 32));
+    busy_ok = true;
+    for i in 0..N_FAST {
+        eink_content::draw_bringup_pattern(&mut epd).ok();
+        let t = Instant::now();
+        let r = epd.refresh_partial_area(tiny).await;
+        let ms = t.elapsed().as_millis();
+        let busy_ms = epd.last_busy_ms();
+        if r.is_err() || busy_ms == 0 {
+            busy_ok = false;
+        }
+        obs::info!(
+            "BENCH_SAMPLE mode=a2_tiny run={=u32} ms={=u64} busy_ms={=u32}",
+            i,
+            ms,
+            busy_ms
+        );
+    }
+    obs::info!("BENCH_MODE mode=a2_tiny busy_asserted={=bool}", busy_ok);
 
     let _ = epd.sleep().await;
     obs::info!("BENCH_DONE");
