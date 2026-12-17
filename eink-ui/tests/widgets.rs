@@ -226,3 +226,23 @@ fn image_draws_centered_in_its_rect() {
         "pixel just outside the tile stays white"
     );
 }
+
+#[test]
+fn image_gray4_high_nibble_is_the_left_pixel() {
+    // A 2x1 Gray4 image packed as one byte `0x0F`: high nibble 0x0 (black),
+    // low nibble 0xF (white). Pins that embedded-graphics draws the HIGH nibble
+    // as the LEFT pixel — the exact byte order `cargo xtask gen-logo` bakes the
+    // logo in, so this test is the contract between the rasterizer and the panel.
+    let theme = Theme::default();
+    let fb = render_in(&Image::new(&[0x0F], 2), &theme, 2, 1);
+    assert_eq!(
+        luma_at(&fb, 0, 0),
+        0,
+        "left pixel is the high nibble (black)"
+    );
+    assert_eq!(
+        luma_at(&fb, 1, 0),
+        15,
+        "right pixel is the low nibble (white)"
+    );
+}
