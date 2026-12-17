@@ -29,7 +29,7 @@ use embassy_stm32::time::Hertz;
 use embassy_time::{Delay, Duration, Timer};
 use embedded_hal_bus::spi::ExclusiveDevice;
 use embedded_sdmmc::{
-    Block, BlockDevice, BlockIdx, SdCard, ShortFileName, TimeSource, Timestamp, VolumeIdx,
+    Block, BlockDevice, BlockIdx, Mode, SdCard, ShortFileName, TimeSource, Timestamp, VolumeIdx,
     VolumeManager,
 };
 use static_cell::StaticCell;
@@ -190,6 +190,68 @@ fn mount_sd(spi: DevSpiBus, cs: Output<'static>) -> Option<&'static DevVolumeMgr
     }
     ACTIVE_SD_HZ.store(active_hz, core::sync::atomic::Ordering::Relaxed);
     Some(VOLUME_MGR.init(VolumeManager::new(sdcard, FixedTime)))
+}
+
+/// Best-effort: write/refresh `device.json` at the FAT root so a desktop (or a
+/// person with a file explorer) can read the device name + firmware version off
+/// the card — the Rockbox `rockbox-info.txt` pattern, no USB protocol needed.
+///
+/// Non-fatal by design: any failure is logged and the board boots on (identity
+/// on the card must never block playback). The file is bounded by
+/// `identity::DEVICE_FILE_RESERVE_BYTES`; a full-card write failure is caught
+/// here. A hard pre-write free-space gate (reserve enforcement) needs a
+/// storage-fat32 enhancement and is deferred with the Player import flow — see
+/// docs/superpowers/specs/2026-12-17-usb-device-identity-design.md.
+///
+/// Runs BEFORE `SdStorage` takes volume 0 (embedded-sdmmc won't open a volume
+/// twice): it opens, writes, and closes its own volume handle so the storage
+/// bring-up below can reopen volume 0 cleanly — the same ordering the `bench`
+/// feature already observes.
+fn write_device_json(vm: &'static DevVolumeMgr) {
+    use dap_core::identity;
+
+    let uid = embassy_stm32::uid::uid();
+    let id = identity::UsbIdentity::new(
+        identity::bcd_device_current(),
+        identity::serial_from_uid(&uid),
+    );
+    let ver = identity::FirmwareVersion::current();
+    let mut json = heapless::String::<512>::new();
+    if identity::device_json(&id, &ver, &mut json).is_err() {
+        obs::warn!("identity: device.json exceeded buffer; not written");
+        return;
+    }
+
+    let Ok(volume) = vm.open_raw_volume(VolumeIdx(0)) else {
+        obs::warn!("identity: no FAT32 volume for device.json");
+        return;
+    };
+    let Ok(root) = vm.open_root_dir(volume) else {
+        obs::warn!("identity: could not open root dir for device.json");
+        let _ = vm.close_volume(volume);
+        return;
+    };
+    match vm.open_file_in_dir(
+        root,
+        identity::DEVICE_JSON_PATH,
+        Mode::ReadWriteCreateOrTruncate,
+    ) {
+        Ok(file) => {
+            if vm.write(file, json.as_bytes()).is_err() {
+                obs::warn!("identity: device.json write failed (card full or read-only?)");
+            } else {
+                obs::info!(
+                    "identity: wrote {=str} ({=usize} B)",
+                    identity::DEVICE_JSON_PATH,
+                    json.len()
+                );
+            }
+            let _ = vm.close_file(file);
+        }
+        Err(_) => obs::warn!("identity: could not create device.json at the FAT root"),
+    }
+    let _ = vm.close_dir(root);
+    let _ = vm.close_volume(volume);
 }
 
 /// Bring-up enumeration: list the root directory over RTT (so we can see the card's
@@ -484,6 +546,11 @@ async fn main(_spawner: Spawner) {
         obs::error!("board-h7a3: no SD card — storage is required; parking");
         park().await
     };
+
+    // Refresh the on-card identity file before storage takes volume 0
+    // (embedded-sdmmc won't open a volume twice). Best-effort; failures are
+    // logged, not fatal.
+    write_device_json(vm);
 
     // Dev-only storage benchmark (feature `bench`): TTFB + sustained throughput over RTT,
     // reading the largest file via the shared `&'static` VolumeManager. Run HERE, before

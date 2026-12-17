@@ -233,6 +233,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-bus",
  "embedded-sdmmc",
+ "heapless",
  "panic-probe",
  "soul-audio-core",
  "static_cell",
