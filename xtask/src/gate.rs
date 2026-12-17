@@ -24,6 +24,25 @@
 use anyhow::{bail, Context, Result};
 use std::process::Command;
 
+/// The `thumbv7em-none-eabihf` linker-script rustflags — the canonical single
+/// copy, mirroring `.cargo/config.toml`'s `target.thumbv7em-none-eabihf.rustflags`.
+///
+/// Why the gate sets these explicitly instead of relying on `.cargo/config.toml`:
+/// cargo discovers config by walking CWD → filesystem root and **joins**
+/// `target.<triple>.rustflags` across every `.cargo/config.toml` it finds. When
+/// this repo is checked out as a git **worktree nested inside another checkout**
+/// (e.g. a `<repo>/.../worktrees/<id>/` layout, as some agent worktree tooling
+/// creates by default), cargo
+/// finds *two* root configs — the worktree's own and the parent checkout's — each
+/// carrying these flags, and joins them. `-Tlink.x` is then passed twice, so
+/// cortex-m-rt's `INCLUDE memory.x` runs twice and the board link dies with
+/// `rust-lld: region 'FLASH' already defined`. Setting `RUSTFLAGS` (which
+/// **replaces** config rustflags rather than joining them) for the cross-build
+/// steps makes the gate immune to that nesting. `--target` is always explicit on
+/// these steps, so host build scripts/proc-macros never see `-Tlink.x`. A flat
+/// checkout is unchanged (same single set). Keep in sync with `.cargo/config.toml`.
+const THUMBV7EM_RUSTFLAGS: &str = "-C link-arg=-Tlink.x -C link-arg=-Tdefmt.x";
+
 /// Run `cargo <args>` with the given working directory, streaming
 /// stdout/stderr directly (not captured) so output appears live.
 fn run_in(dir: &str, args: &[&str]) -> Result<()> {
@@ -31,6 +50,27 @@ fn run_in(dir: &str, args: &[&str]) -> Result<()> {
     let status = Command::new("cargo")
         .args(args)
         .current_dir(dir)
+        .status()
+        .with_context(|| format!("spawning `cargo {}` in {dir}", args.join(" ")))?;
+    if !status.success() {
+        bail!("`cargo {}` failed in {dir} ({status})", args.join(" "));
+    }
+    Ok(())
+}
+
+/// Like [`run_in`], but pins `RUSTFLAGS` to [`THUMBV7EM_RUSTFLAGS`] so the
+/// thumbv7em linker script is passed exactly once regardless of how many
+/// `.cargo/config.toml` ancestors cargo merged. Use for every
+/// `--target thumbv7em-none-eabihf` invocation (see [`THUMBV7EM_RUSTFLAGS`]).
+fn run_in_target(dir: &str, args: &[&str]) -> Result<()> {
+    println!(
+        "+ (cd {dir} && RUSTFLAGS=\"{THUMBV7EM_RUSTFLAGS}\" cargo {})",
+        args.join(" ")
+    );
+    let status = Command::new("cargo")
+        .args(args)
+        .current_dir(dir)
+        .env("RUSTFLAGS", THUMBV7EM_RUSTFLAGS)
         .status()
         .with_context(|| format!("spawning `cargo {}` in {dir}", args.join(" ")))?;
     if !status.success() {
@@ -91,7 +131,7 @@ pub fn precommit() -> Result<()> {
 /// hardware setup described in `dap/board-h7a3`'s README.
 pub fn verify() -> Result<()> {
     precommit()?;
-    run_in(
+    run_in_target(
         "dap",
         &[
             "clippy",
@@ -107,7 +147,7 @@ pub fn verify() -> Result<()> {
         ],
     )?;
     run_in("dap", &["test"])?;
-    run_in(
+    run_in_target(
         "dap",
         &[
             "build",
@@ -120,7 +160,7 @@ pub fn verify() -> Result<()> {
         ],
     )?;
     run_in("eink-ui", &["build"])?;
-    run_in("eink-ui", &["build", "--target", "thumbv7em-none-eabihf"])?;
+    run_in_target("eink-ui", &["build", "--target", "thumbv7em-none-eabihf"])?;
     run_in("eink-ui", &["test", "--features", "std"])?;
     println!("verify: OK");
     Ok(())
