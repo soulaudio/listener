@@ -29,7 +29,6 @@ use embassy_stm32::time::Hertz;
 use embassy_stm32::usb;
 use embassy_stm32::{bind_interrupts, peripherals, Peri};
 use embassy_time::{Delay, Duration, Timer};
-use embassy_usb::class::web_usb::{self, WebUsb};
 use embassy_usb::driver::{Endpoint, EndpointIn, EndpointOut};
 use embassy_usb::msos::{self, windows_version};
 use embassy_usb::{Builder, UsbDevice};
@@ -76,14 +75,40 @@ static USB_MSOS_DESC: StaticCell<[u8; 256]> = StaticCell::new();
 static USB_CONTROL_BUF: StaticCell<[u8; 128]> = StaticCell::new();
 static USB_SERIAL: StaticCell<heapless::String<{ dap_core::identity::SERIAL_LEN }>> =
     StaticCell::new();
-static WEBUSB_CONFIG: StaticCell<web_usb::Config<'static>> = StaticCell::new();
-static WEBUSB_STATE: StaticCell<web_usb::State<'static>> = StaticCell::new();
-
 /// bMS vendor request id the host uses to fetch the MS-OS-2.0 descriptor set.
 const MSOS_VENDOR_CODE: u8 = 0x01;
-/// bRequest for WebUSB vendor control requests. MUST differ from
-/// [`MSOS_VENDOR_CODE`] (they are distinct vendor requests on EP0).
+/// bVendorCode advertised in the WebUSB BOS capability (the GET-URL request id).
+/// MUST differ from [`MSOS_VENDOR_CODE`]. No URL handler is wired (iLandingPage
+/// = 0), so the host never issues it; it only populates the capability.
 const WEBUSB_VENDOR_CODE: u8 = 0x02;
+
+/// WebUSB Platform Capability payload (the bytes after the BOS dev-capability
+/// header that `bos_capability` prepends): 1 reserved + the 16-byte WebUSB
+/// platform UUID (3408b638-09a9-47a0-8bfd-a0768815b665) + bcdVersion 1.0 +
+/// bVendorCode + iLandingPage(0). Mirrors embassy's `web_usb` class bytes.
+const WEBUSB_BOS_CAP: [u8; 21] = [
+    0x00, // reserved
+    0x38,
+    0xb6,
+    0x08,
+    0x34,
+    0xa9,
+    0x09,
+    0xa0,
+    0x47,
+    0x8b,
+    0xfd,
+    0xa0,
+    0x76,
+    0x88,
+    0x15,
+    0xb6,
+    0x65,
+    0x00,
+    0x01, // bcdVersion of WebUSB = 1.0
+    WEBUSB_VENDOR_CODE,
+    0x00, // iLandingPage: none
+];
 
 /// Run the USB device stack forever — its own task so it runs concurrently with
 /// the storage bring-up and the `firmware::step` run loop.
@@ -317,28 +342,30 @@ fn start_usb(
         USB_CONTROL_BUF.init([0; 128]),
     );
 
-    // --- WinUSB (Windows auto-bind) ---------------------------------------
-    // The MS-OS-2.0 descriptor set makes Windows load the WinUSB driver against
-    // the vendor interface automatically (no hand-installed .inf), so WebUSB and
-    // libusb reach the device. Linux and macOS ignore it — a vendor-class (0xFF)
-    // interface is directly accessible there — so this is purely the Windows
-    // side of cross-platform support. `bcdUSB = 2.1` (set above) is what makes
-    // the host fetch the BOS + MS-OS descriptors at all.
+    // --- WebUSB + WinUSB vendor interface (Linux / macOS / Windows) -------
+    // One vendor-class (0xFF) function the player's WebUSB channel binds to.
+    // Built manually (not `WebUsb::configure`) so the MS-OS-2.0 WINUSB CompatibleId
+    // is attached at the **function** level: on a COMPOSITE device (vendor + MSC)
+    // the CompatibleId MUST live in a function subset scoped to this interface, or
+    // Windows tries to claim the whole device — including the MSC interface — and
+    // the vendor interface fails to bind (shows "Error" in Device Manager). The
+    // WebUSB BOS platform capability makes the device discoverable to Chrome
+    // WebUSB on all three OSes (the vendor interface is directly libusb-accessible
+    // on Linux/macOS). `bcdUSB = 2.1` (set above) is what makes the host fetch the
+    // BOS + MS-OS descriptors. embassy answers the MS-OS vendor request
+    // (MSOS_VENDOR_CODE) automatically; there is no landing-page URL handler (the
+    // player connects via `requestDevice`, which needs only the BOS capability).
     builder.msos_descriptor(windows_version::WIN8_1, MSOS_VENDOR_CODE);
-    builder.msos_feature(msos::CompatibleIdFeatureDescriptor::new("WINUSB", ""));
-
-    // --- WebUSB (Linux / macOS / Windows) ---------------------------------
-    // Adds the vendor-class interface + the WebUSB BOS platform capability + the
-    // landing-page/URL control handler, so a browser (Chrome WebUSB) and the
-    // future Soul Audio Player (#105) can talk to the device on all three OSes.
-    // No landing URL yet (the companion app connects via the capability directly).
-    let webusb_cfg = WEBUSB_CONFIG.init(web_usb::Config {
-        max_packet_size: 64,
-        landing_url: None,
-        vendor_code: WEBUSB_VENDOR_CODE,
-    });
-    let webusb_state = WEBUSB_STATE.init(web_usb::State::new());
-    WebUsb::configure(&mut builder, webusb_state, webusb_cfg);
+    {
+        let mut func = builder.function(0xFF, 0x00, 0x00);
+        func.msos_feature(msos::CompatibleIdFeatureDescriptor::new("WINUSB", ""));
+        let mut iface = func.interface();
+        let mut alt = iface.alt_setting(0xFF, 0x00, 0x00, None);
+        alt.bos_capability(
+            embassy_usb::descriptor::capability_type::PLATFORM,
+            &WEBUSB_BOS_CAP,
+        );
+    }
 
     // --- Mass Storage interface (#102) -----------------------------------
     // A second function: USB Mass Storage, SCSI transparent command set,
@@ -546,6 +573,45 @@ fn mount_sd(spi: DevSpiBus, cs: Output<'static>) -> Option<&'static DevVolumeMgr
 /// twice): it opens, writes, and closes its own volume handle so the storage
 /// bring-up below can reopen volume 0 cleanly — the same ordering the `bench`
 /// feature already observes.
+/// Best-effort write/refresh of a small file at the FAT root (the boot "brand"
+/// files). Opens the root, creates-or-truncates `name`, writes `bytes`, and
+/// commits on close — `embedded-sdmmc` only persists the directory entry (length)
+/// on `close_file`, so success is logged only when BOTH write and close succeed.
+/// Non-fatal: identity/branding on the card must never block boot. Runs BEFORE
+/// `SdStorage`/MSC take volume 0 (embedded-sdmmc won't open a volume twice).
+fn write_card_file(vm: &'static DevVolumeMgr, name: &str, bytes: &[u8]) {
+    let Ok(volume) = vm.open_raw_volume(VolumeIdx(0)) else {
+        obs::warn!("card: no FAT32 volume to write {=str}", name);
+        return;
+    };
+    let Ok(root) = vm.open_root_dir(volume) else {
+        obs::warn!("card: could not open root dir to write {=str}", name);
+        let _ = vm.close_volume(volume);
+        return;
+    };
+    match vm.open_file_in_dir(root, name, Mode::ReadWriteCreateOrTruncate) {
+        Ok(file) => {
+            let wrote = vm.write(file, bytes);
+            let closed = vm.close_file(file);
+            match (wrote, closed) {
+                (Ok(()), Ok(())) => {
+                    obs::info!("card: wrote {=str} ({=usize} B)", name, bytes.len())
+                }
+                (Err(_), _) => {
+                    obs::warn!("card: {=str} write failed (card full or read-only?)", name)
+                }
+                (Ok(()), Err(_)) => {
+                    obs::warn!("card: {=str} not committed (close/flush failed)", name)
+                }
+            }
+        }
+        Err(_) => obs::warn!("card: could not create {=str} at the FAT root", name),
+    }
+    let _ = vm.close_dir(root);
+    let _ = vm.close_volume(volume);
+}
+
+/// Write/refresh `device.json` (the identity + version file) at the FAT root.
 fn write_device_json(vm: &'static DevVolumeMgr) {
     use dap_core::identity;
 
@@ -560,46 +626,26 @@ fn write_device_json(vm: &'static DevVolumeMgr) {
         obs::warn!("identity: device.json exceeded buffer; not written");
         return;
     }
+    write_card_file(vm, identity::DEVICE_JSON_PATH, json.as_bytes());
+}
 
-    let Ok(volume) = vm.open_raw_volume(VolumeIdx(0)) else {
-        obs::warn!("identity: no FAT32 volume for device.json");
-        return;
-    };
-    let Ok(root) = vm.open_root_dir(volume) else {
-        obs::warn!("identity: could not open root dir for device.json");
-        let _ = vm.close_volume(volume);
-        return;
-    };
-    match vm.open_file_in_dir(
-        root,
-        identity::DEVICE_JSON_PATH,
-        Mode::ReadWriteCreateOrTruncate,
-    ) {
-        Ok(file) => {
-            // embedded-sdmmc commits the directory entry (file length) on
-            // close_file, so a `write` Ok alone does NOT mean the data+metadata
-            // reached the card. Report success only after BOTH write and close
-            // succeed — otherwise a failed flush would be logged as "wrote".
-            let wrote = vm.write(file, json.as_bytes());
-            let closed = vm.close_file(file);
-            match (wrote, closed) {
-                (Ok(()), Ok(())) => obs::info!(
-                    "identity: wrote {=str} ({=usize} B)",
-                    identity::DEVICE_JSON_PATH,
-                    json.len()
-                ),
-                (Err(_), _) => {
-                    obs::warn!("identity: device.json write failed (card full or read-only?)")
-                }
-                (Ok(()), Err(_)) => {
-                    obs::warn!("identity: device.json not committed (close/flush failed)")
-                }
-            }
-        }
-        Err(_) => obs::warn!("identity: could not create device.json at the FAT root"),
-    }
-    let _ = vm.close_dir(root);
-    let _ = vm.close_volume(volume);
+/// Brand the card so Windows Explorer ("This PC") shows the drive as the product
+/// name rather than the raw FAT volume label. `autorun.inf`'s `label=` sets the
+/// drive's display name and — unlike the FAT volume label — is NOT capped at 11
+/// characters; `icon=` points at the card's existing `autorun.ico`. (Autorun
+/// *execution* is disabled on modern Windows; only `label`/`icon` are honored,
+/// and on Win10 1903+ the icon may be overridden by downloaded device metadata —
+/// the label still shows.) `AUTORUN.INF` is 8.3-legal, so embedded-sdmmc can write
+/// it. The label text is `identity::PRODUCT`, the one source of truth.
+fn write_autorun_inf(vm: &'static DevVolumeMgr) {
+    use core::fmt::Write as _;
+    let mut s = heapless::String::<96>::new();
+    let _ = write!(
+        s,
+        "[autorun]\r\nlabel={}\r\nicon=autorun.ico\r\n",
+        dap_core::identity::PRODUCT
+    );
+    write_card_file(vm, "AUTORUN.INF", s.as_bytes());
 }
 
 /// Bring-up enumeration: list the root directory over RTT (so we can see the card's
@@ -910,6 +956,9 @@ async fn main(spawner: Spawner) {
     // (embedded-sdmmc won't open a volume twice). Best-effort; failures are
     // logged, not fatal.
     write_device_json(vm);
+    // Brand the drive so "This PC" shows it as "Soul Audio Listener" (via
+    // autorun.inf label=), not the raw FAT volume label.
+    write_autorun_inf(vm);
 
     // Now that the SD has mounted, start the USB mass-storage pump (#102): the
     // host sees a removable drive. `msc_task` reads raw blocks through the shared
