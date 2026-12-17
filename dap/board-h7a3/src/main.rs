@@ -38,7 +38,11 @@ use dap_core::app::{App, AppConfig};
 use dap_core::display::refresh::RefreshAction;
 use dap_core::firmware;
 use dap_core::obs;
-use dap_core::stub::{StubControls, StubDisplay, StubPower, StubSink};
+use dap_core::stub::{StubControls, StubPower, StubSink};
+// StubDisplay is only the Display port when a dev harness (display-bringup / eink-bench)
+// owns the panel; the normal build uses the real `display::BoardDisplay`.
+#[cfg(any(feature = "display-bringup", feature = "eink-bench"))]
+use dap_core::stub::StubDisplay;
 use dap_hw_spec::devboard;
 use storage_fat32::SdStorage;
 
@@ -50,6 +54,11 @@ mod display_bringup;
 
 #[cfg(feature = "eink-bench")]
 mod eink_bench;
+
+/// Real e-ink display pipeline (normal product boot). The dev harnesses above own the
+/// panel instead when their feature is on, so this is compiled out then.
+#[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+mod display;
 
 /// A fixed timestamp source for the FAT layer. FAT records a write time on every
 /// file it creates/modifies; this firmware only opens files read-only, so the value
@@ -337,8 +346,24 @@ type DapStorage = SdStorage<DevSdCard, FixedTime>;
 /// The real `App`, generic over the board's five ports. Storage is the real
 /// `SdStorage` now (Phase E, storage slice); audio/power/controls/display remain
 /// `dap_core::stub` placeholders until their drivers land.
+/// The board's Display port: the real `display::BoardDisplay` in the normal build,
+/// `StubDisplay` when a dev harness (display-bringup / eink-bench) owns the panel.
+#[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+type DapDisplay = display::BoardDisplay;
+#[cfg(any(feature = "display-bringup", feature = "eink-bench"))]
+type DapDisplay = StubDisplay;
+
+#[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+fn make_display() -> DapDisplay {
+    display::BoardDisplay
+}
+#[cfg(any(feature = "display-bringup", feature = "eink-bench"))]
+fn make_display() -> DapDisplay {
+    StubDisplay
+}
+
 type Dap =
-    App<StubSink, DapStorage, &'static mut [i32], StubPower, StubControls, StubDisplay, PRELOAD>;
+    App<StubSink, DapStorage, &'static mut [i32], StubPower, StubControls, DapDisplay, PRELOAD>;
 
 /// `App` is large -- it holds an `AudioPlayer` holding a full `AnyDecoder`
 /// by value -- so it is built once at boot and moved into static storage via
@@ -467,6 +492,21 @@ async fn main(_spawner: Spawner) {
     #[cfg(feature = "eink-bench")]
     eink_bench::run(p.SPI1, p.PA5, p.PA7, p.PD14, p.PD15, p.PA6, p.PB9).await;
 
+    // Real e-ink panel (normal boot): init the SSD1677 on SPI1/CN7 now. The main loop
+    // renders the App's now_playing onto it. A non-responding panel degrades to
+    // "no display" (logged) rather than failing the boot — storage is what's required.
+    #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+    let mut epd = {
+        let built = display::build(p.SPI1, p.PA5, p.PA7, p.PD14, p.PD15, p.PA6, p.PB9).await;
+        match &built {
+            Some(_) => obs::info!("board-h7a3: e-ink panel initialised (SSD1677 on SPI1/CN7)"),
+            None => {
+                obs::warn!("board-h7a3: e-ink panel did not respond — running without display")
+            }
+        }
+        built
+    };
+
     // --- Storage slice bring-up: probe the PmodMicroSD over SPI3 ---
     // Pins are declared once in the dev-board profile `dap_hw_spec::devboard::SD_SPI3`
     // (ADR 0007: the NUCLEO board has no `.ato`, so its hand-wiring lives in one gated
@@ -534,7 +574,7 @@ async fn main(_spawner: Spawner) {
             storage,
             StubPower,
             StubControls,
-            StubDisplay,
+            make_display(),
             AppConfig::default(),
             board_scratch,
         )
@@ -595,6 +635,14 @@ async fn main(_spawner: Spawner) {
             }
             Some(Err(_)) => obs::info!("board-h7a3: display refresh failed"),
             None => {}
+        }
+
+        // Commit the rendered frame to the real panel (normal build). `firmware::step`
+        // already drew now_playing into `BoardDisplay`'s shared framebuffer and chose
+        // the RefreshAction; `present` blits it into the driver and runs the waveform.
+        #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+        if let (Some(epd), Some(Ok(action))) = (epd.as_mut(), outcome.render) {
+            display::present(epd, action).await;
         }
 
         if now_ms.is_multiple_of(5_000) {
