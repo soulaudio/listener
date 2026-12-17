@@ -31,6 +31,7 @@ mod bench;
 mod commit_msg;
 mod doctor;
 mod gate;
+mod gen_logo;
 mod hardware;
 mod memory;
 mod preview;
@@ -96,6 +97,13 @@ enum Commands {
         #[arg(long)]
         frames: bool,
     },
+    /// Bake the Soul Audio mark PNG into dap-core's `Gray4` loading-screen const.
+    /// `--check` verifies the committed module is in sync (CI drift guard).
+    GenLogo {
+        /// Verify the committed module matches a fresh regeneration instead of writing it.
+        #[arg(long)]
+        check: bool,
+    },
 }
 
 fn main() -> Result<()> {
@@ -110,5 +118,6 @@ fn main() -> Result<()> {
         Commands::Preview { args } => preview::run(args),
         Commands::Bench { selftest, compare } => bench::run(bench::BenchArgs { selftest, compare }),
         Commands::Memory { frames } => memory::run(memory::MemoryArgs { frames }),
+        Commands::GenLogo { check } => gen_logo::run(gen_logo::GenLogoArgs { check }),
     }
 }

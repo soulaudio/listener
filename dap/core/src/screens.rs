@@ -4,5 +4,11 @@
 //! [`crate::app::App::render`] drives these from the [`crate::nav::Nav`] state:
 //! [`menu`] (the sidebar), [`now_playing`], and (later) the per-axis browse lists.
 
+pub mod health;
+pub mod loading;
 pub mod menu;
 pub mod now_playing;
+
+/// The Soul Audio mark as a baked `Gray4` bitmap — `@generated` by
+/// `cargo xtask gen-logo`, consumed by [`loading`].
+mod soul_mark;

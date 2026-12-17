@@ -21,11 +21,19 @@ fn production_src(full: &str) -> &str {
 /// regression this rule exists to catch.
 #[test]
 fn screens_render_no_literal_text() {
-    const SCREENS: [(&str, &str); 2] = [
+    const SCREENS: [(&str, &str); 4] = [
         ("menu.rs", include_str!("../../core/src/screens/menu.rs")),
         (
             "now_playing.rs",
             include_str!("../../core/src/screens/now_playing.rs"),
+        ),
+        (
+            "loading.rs",
+            include_str!("../../core/src/screens/loading.rs"),
+        ),
+        (
+            "health.rs",
+            include_str!("../../core/src/screens/health.rs"),
         ),
     ];
     for (name, src) in SCREENS {
