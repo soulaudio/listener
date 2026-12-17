@@ -527,6 +527,18 @@ async fn main(_spawner: Spawner) {
             }
         };
 
+    // Loading screen: the moment the panel is up — before the slower SD mount + boot
+    // doctor below — paint the Soul mark so the user sees the device coming up, not a
+    // blank panel. One full refresh; the panel is bistable, so it then holds the image
+    // with no power until the boot screens or the app loop redraw over it.
+    #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+    if let Some(epd) = epd.as_deref_mut() {
+        let mut d = display::BoardDisplay;
+        let _ = dap_core::screens::loading::render(&mut d);
+        display::present(epd, RefreshAction::Full).await;
+        obs::info!("board-h7a3: loading screen shown");
+    }
+
     // --- Storage slice bring-up: probe the PmodMicroSD over SPI3 ---
     // Pins are declared once in the dev-board profile `dap_hw_spec::devboard::SD_SPI3`
     // (ADR 0007: the NUCLEO board has no `.ato`, so its hand-wiring lives in one gated
@@ -609,6 +621,28 @@ async fn main(_spawner: Spawner) {
         "board-h7a3: boot doctor worst={=u8} (0=ok,1=degraded,2=failed)",
         health.worst().rank()
     );
+
+    // Healthcheck UX: if the doctor found trouble, surface it on the panel with a
+    // diagnostic code the user can quote to support (the Soul Audio Player app reads
+    // the full SD report — a follow-up once the storage port grows a write path).
+    // `diagnostic_code` is `None` when everything is Ok, so a healthy boot skips this
+    // entirely. We hold the screen briefly, then continue in best-effort mode rather
+    // than bricking — a failed check can still leave the device partly usable, and the
+    // user already has the code on screen.
+    #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+    if let Some(code) = health.diagnostic_code() {
+        obs::warn!("board-h7a3: boot health {}", code.as_str());
+        if let Some(epd) = epd.as_deref_mut() {
+            let mut d = display::BoardDisplay;
+            let view = dap_core::screens::health::HealthView {
+                code: code.as_str(),
+                failed: health.worst().rank() >= 2,
+            };
+            let _ = dap_core::screens::health::render(&mut d, &view);
+            display::present(epd, RefreshAction::Full).await;
+            Timer::after(Duration::from_secs(4)).await;
+        }
+    }
 
     // Queue track 0 against the real SD storage. `open(0)` now succeeds (the card has
     // files), so the engine's poll_open/open/provide chain runs for real each tick; if
