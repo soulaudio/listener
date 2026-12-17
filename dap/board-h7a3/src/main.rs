@@ -82,6 +82,15 @@ const MSOS_VENDOR_CODE: u8 = 0x01;
 /// = 0), so the host never issues it; it only populates the capability.
 const WEBUSB_VENDOR_CODE: u8 = 0x02;
 
+/// A stable device-interface GUID for the vendor interface, registered via an
+/// MS-OS-2.0 registry-property feature. `CompatibleId = WINUSB` alone makes
+/// Windows BIND WinUSB (Device Manager shows the device), but the WinUSB API and
+/// the player's `nusb` client open an interface by its `DeviceInterfaceGUIDs`
+/// registry value; without one, `claim_interface` fails with "Could not find
+/// DeviceInterfaceGUIDs in registry". The exact GUID is arbitrary but must be
+/// stable (one random v4 GUID, minted once).
+const VENDOR_INTERFACE_GUID: &str = "{AAE4FE36-C75A-43C9-8338-A2D7190E673E}";
+
 /// WebUSB Platform Capability payload (the bytes after the BOS dev-capability
 /// header that `bos_capability` prepends): 1 reserved + the 16-byte WebUSB
 /// platform UUID (3408b638-09a9-47a0-8bfd-a0768815b665) + bcdVersion 1.0 +
@@ -130,6 +139,11 @@ static DEV_SD_MOUNTED: core::sync::atomic::AtomicBool = core::sync::atomic::Atom
 static DEV_MSC_ACTIVE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 static DEV_FS_ERROR: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 static DEV_BLOCK_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// Free space in 512-byte sectors, or `u32::MAX` when unknown (the vendor Storage
+/// response then reports free as `FREE_UNKNOWN`). Set after mount from the FAT32
+/// FSInfo hint (see `sd_free_sectors`).
+static DEV_FREE_SECTORS: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(u32::MAX);
 
 static MSC_CONTROL: StaticCell<MscControl> = StaticCell::new();
 static VENDOR_CONTROL: StaticCell<VendorControl> = StaticCell::new();
@@ -262,10 +276,16 @@ fn device_info() -> soul_usb_protocol::DeviceInfo {
 fn storage_status() -> soul_usb_protocol::Storage {
     use core::sync::atomic::Ordering::Relaxed;
     let blocks = DEV_BLOCK_COUNT.load(Relaxed) as u64;
+    let free_sectors = DEV_FREE_SECTORS.load(Relaxed);
+    let free_bytes = if free_sectors == u32::MAX {
+        soul_usb_protocol::Storage::FREE_UNKNOWN
+    } else {
+        u64::from(free_sectors) * msc_scsi::BLOCK_SIZE as u64
+    };
     soul_usb_protocol::Storage {
         present: DEV_SD_PRESENT.load(Relaxed),
         total_bytes: blocks * msc_scsi::BLOCK_SIZE as u64,
-        free_bytes: soul_usb_protocol::Storage::FREE_UNKNOWN,
+        free_bytes,
     }
 }
 
@@ -473,6 +493,12 @@ fn start_usb(
     let vendor_iface = {
         let mut func = builder.function(0xFF, 0x00, 0x00);
         func.msos_feature(msos::CompatibleIdFeatureDescriptor::new("WINUSB", ""));
+        // Register a DeviceInterfaceGUID so the WinUSB API (and the player's nusb
+        // client) can open this interface, not just bind WinUSB to it.
+        func.msos_feature(msos::RegistryPropertyFeatureDescriptor::new(
+            "DeviceInterfaceGUIDs",
+            msos::PropertyData::RegMultiSz(&[VENDOR_INTERFACE_GUID]),
+        ));
         let mut iface = func.interface();
         let num = iface.interface_number().0;
         let mut alt = iface.alt_setting(0xFF, 0x00, 0x00, None);
@@ -672,6 +698,51 @@ fn mount_sd(spi: DevSpiBus, cs: Output<'static>) -> Option<&'static DevVolumeMgr
     }
     ACTIVE_SD_HZ.store(active_hz, core::sync::atomic::Ordering::Relaxed);
     Some(VOLUME_MGR.init(VolumeManager::new(sdcard, FixedTime)))
+}
+
+/// Best-effort free space in 512-byte sectors, from the FAT32 FSInfo sector
+/// (#105). Raw-reads the MBR, the boot sector (BPB), then FSInfo through the same
+/// shared block device `msc_task` reads through. Returns `None` when the layout
+/// is not recognisable FAT32-with-FSInfo or the free count is marked unknown; the
+/// vendor `Storage` response then reports free as unknown. The free count is a
+/// hint the OS maintains (not a FAT scan), so one boot-time read is cheap.
+fn sd_free_sectors(vm: &DevVolumeMgr) -> Option<u32> {
+    let mut block = [Block::new()];
+
+    // MBR (LBA 0): need the 0x55AA signature, then partition 0's start LBA (a
+    // superfloppy with no partition table reads start 0 and still works below).
+    vm.device(|dev| dev.read(&mut block, BlockIdx(0))).ok()?;
+    let mbr = &block[0].contents;
+    if mbr[510] != 0x55 || mbr[511] != 0xAA {
+        return None;
+    }
+    let part_start = u32::from_le_bytes([mbr[0x1C6], mbr[0x1C7], mbr[0x1C8], mbr[0x1C9]]);
+
+    // Boot sector / BPB.
+    vm.device(|dev| dev.read(&mut block, BlockIdx(part_start)))
+        .ok()?;
+    let bpb = &block[0].contents;
+    let bytes_per_sector = u16::from_le_bytes([bpb[0x0B], bpb[0x0C]]);
+    let sectors_per_cluster = u32::from(bpb[0x0D]);
+    let fsinfo_sector = u16::from_le_bytes([bpb[0x30], bpb[0x31]]);
+    if bytes_per_sector != 512 || sectors_per_cluster == 0 || fsinfo_sector == 0 {
+        return None;
+    }
+
+    // FSInfo: validate both signatures, then read the free-cluster count.
+    vm.device(|dev| dev.read(&mut block, BlockIdx(part_start + u32::from(fsinfo_sector))))
+        .ok()?;
+    let fsi = &block[0].contents;
+    let lead = u32::from_le_bytes([fsi[0], fsi[1], fsi[2], fsi[3]]);
+    let structsig = u32::from_le_bytes([fsi[0x1E4], fsi[0x1E5], fsi[0x1E6], fsi[0x1E7]]);
+    if lead != 0x4161_5252 || structsig != 0x6141_7272 {
+        return None;
+    }
+    let free_clusters = u32::from_le_bytes([fsi[0x1E8], fsi[0x1E9], fsi[0x1EA], fsi[0x1EB]]);
+    if free_clusters == 0xFFFF_FFFF {
+        return None;
+    }
+    Some(free_clusters.saturating_mul(sectors_per_cluster))
 }
 
 /// Best-effort: write/refresh `device.json` at the FAT root so a desktop (or a
@@ -1092,6 +1163,9 @@ async fn main(spawner: Spawner) {
         DEV_SD_PRESENT.store(true, Relaxed);
         DEV_SD_MOUNTED.store(true, Relaxed);
         DEV_BLOCK_COUNT.store(msc_blocks, Relaxed);
+        if let Some(free) = sd_free_sectors(vm) {
+            DEV_FREE_SECTORS.store(free, Relaxed);
+        }
     }
     match msc_task(msc_in, msc_out, vm, msc_blocks) {
         Ok(token) => {
