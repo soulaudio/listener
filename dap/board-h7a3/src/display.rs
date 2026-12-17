@@ -55,6 +55,17 @@ const THRESHOLD: u8 = 8;
 static SHARED_FB: Mutex<ThreadModeRawMutex, RefCell<[u8; FB_LEN]>> =
     Mutex::new(RefCell::new([0; FB_LEN]));
 
+/// Byte footprint of [`SHARED_FB`] as an AXI-SRAM static — the exact `size_of`
+/// of the static's type (the framebuffer plus the `RefCell` borrow flag and the
+/// zero-size `ThreadModeRawMutex`), exposed so `main.rs`'s compile-time
+/// memory-budget assert can count it. That assert was blind to the display
+/// framebuffers the #108 pipeline added; counting this closes most of the gap.
+/// The embassy task POOL (the `#[embassy_executor::main]` future's static
+/// arena) is NOT compile-time countable from Rust — `cargo xtask memory` reads
+/// the real `.bss` for the authoritative whole-statics figure.
+pub(crate) const SHARED_FB_BYTES: usize =
+    core::mem::size_of::<Mutex<ThreadModeRawMutex, RefCell<[u8; FB_LEN]>>>();
+
 /// The App's `Display` port for the real panel. Zero-size (draws into [`SHARED_FB`]),
 /// declaring the panel's 280×480 so the UI reflows to the dev panel.
 #[derive(Debug, Default)]

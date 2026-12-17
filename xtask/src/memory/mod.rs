@@ -76,14 +76,22 @@ fn build_board(stack_sizes: bool) -> Result<PathBuf> {
         "hardware",
     ])
     .current_dir("dap");
+    // ALWAYS set RUSTFLAGS explicitly, for both the plain and the `--frames` build.
+    //
+    // `RUSTFLAGS` *overrides* (does not merge with) the `target.rustflags` in the
+    // root `.cargo/config.toml` — so the two linker args the board needs (`-Tlink.x`,
+    // `-Tdefmt.x`) must be re-supplied here. Doing it unconditionally makes the gate
+    // immune to an ambient `RUSTFLAGS` in the caller's environment: CI sets
+    // `RUSTFLAGS: -D warnings` workspace-wide (ci-firmware.yml), which would otherwise
+    // clobber the config's link args and fail the board link with "MEMORY.RAM not
+    // found" / cannot find linker script. The `linker = "flip-link"` setting comes
+    // from config (not rustflags), so it is unaffected and the board still links with
+    // flip-link exactly as the flashed firmware does.
+    let mut flags = String::from("-C link-arg=-Tlink.x -C link-arg=-Tdefmt.x");
     if stack_sizes {
-        // RUSTFLAGS overrides (not merges) the config rustflags, so re-supply the link
-        // args the board needs alongside the measurement flag.
-        cmd.env(
-            "RUSTFLAGS",
-            "-C link-arg=-Tlink.x -C link-arg=-Tdefmt.x -Z emit-stack-sizes",
-        );
+        flags.push_str(" -Z emit-stack-sizes");
     }
+    cmd.env("RUSTFLAGS", flags);
     let st = cmd.status().context("building board firmware")?;
     if !st.success() {
         bail!("board firmware build failed");

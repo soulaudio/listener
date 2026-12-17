@@ -451,11 +451,22 @@ const STACK_RESERVE_BYTES: usize = 352 * 1024;
 const _: () = assert!(
     core::mem::size_of::<Dap>()
         + soul_audio_core::decoder_scratch_len() * core::mem::size_of::<i32>()
+        + display::SHARED_FB_BYTES
         + STACK_RESERVE_BYTES
         <= AXI_SRAM_BYTES,
-    "board static footprint (App + decoder scratch) + the 352 KiB stack reserve exceeds the 1 MB \
-     AXI-SRAM — shrink a buffer or move a static to AHB SRAM1/2/3",
+    "board static footprint (App + decoder scratch + display framebuffer) + the 352 KiB stack \
+     reserve exceeds the 1 MB AXI-SRAM — shrink a buffer or move a static to AHB SRAM1/2/3",
 );
+// The assert above counts every AXI-SRAM static that is `size_of`-visible from
+// Rust: the `App` (`Dap`), the decoder scratch pool, and the display
+// framebuffer (`SHARED_FB`, which the #108 display pipeline added — the earlier
+// assert was blind to it). The ONE static it still cannot count is the
+// `#[embassy_executor::main]` task POOL — the generated static arena holding the
+// main future (its across-await locals), whose size is a compiler-internal fact
+// with no `size_of` handle. `cargo xtask memory` reads the real linked `.bss`
+// and is therefore the authoritative whole-statics budget gate (CI job
+// `mcu-memory-budget`); this compile-time assert is the cheap always-on lower
+// bound that fails the *build* on a dominant-static regression.
 
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {

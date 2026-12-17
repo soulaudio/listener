@@ -13,10 +13,6 @@ fn kib(b: u64) -> String {
 /// the reference the available stack must clear with margin.
 const MEASURED_TICK_PEAK_BYTES: u64 = 308 * 1024;
 
-/// What the board's compile-time assert actually counts (App + decoder scratch) — used to
-/// show the gap vs the real `.bss` (its blind spot: the embassy POOL + display buffers).
-const ASSERT_COUNTS_BYTES: u64 = 206_248 + 262_144;
-
 pub fn emit(sections: &[(String, u64)], statics: &[Static], frames: &[(String, u64)]) -> bool {
     let get = |n: &str| {
         sections
@@ -78,10 +74,24 @@ pub fn emit(sections: &[(String, u64)], statics: &[Static], frames: &[(String, u
         kib(MEASURED_TICK_PEAK_BYTES),
         kib(avail_stack.saturating_sub(MEASURED_TICK_PEAK_BYTES))
     );
+    // What the board's compile-time assert (main.rs) counts — summed from the REAL linked
+    // statics (not hardcoded, so it tracks App/scratch/framebuffer size changes): the App
+    // (`APP_CELL`) + the decoder scratch pool (`SCRATCH`) + the display framebuffer
+    // (`SHARED_FB`). Its one blind spot is the embassy `#[main]` task POOL — no compile-time
+    // `size_of` handle — which is exactly what reading the real `.bss` here covers.
+    let assert_counts: u64 = statics
+        .iter()
+        .filter(|s| {
+            s.name.contains("APP_CELL")
+                || s.name.contains("SCRATCH")
+                || s.name.contains("SHARED_FB")
+        })
+        .map(|s| s.size)
+        .sum();
     println!(
-        "  ⚠ board compile-time assert counts only : {}  (misses {} of real statics — embassy POOL + display FBs)",
-        kib(ASSERT_COUNTS_BYTES),
-        kib(ram_statics.saturating_sub(ASSERT_COUNTS_BYTES))
+        "  board compile-time assert counts        : {}  (misses {} of real statics — the embassy #[main] task POOL)",
+        kib(assert_counts),
+        kib(ram_statics.saturating_sub(assert_counts))
     );
 
     println!("\n## Top statics (.bss/.data)");

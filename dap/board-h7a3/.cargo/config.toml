@@ -1,13 +1,30 @@
-# board-h7a3 builds inside the dap/ workspace. The root .cargo/config forces
-# `linker = "flip-link"`, but in a workspace flip-link's own linker-script search
-# (CWD = workspace root) can't find board-h7a3/memory.x and fails CI with
-# "MEMORY.RAM not found" — even though rust-lld resolves memory.x fine via the
-# -L path build.rs emits. So override ONLY the linker here to plain rust-lld
-# (flip-link just wraps it); do NOT re-list -Tlink.x/-Tdefmt.x, since cargo JOINS
-# target.rustflags across config files and a second -Tlink.x double-includes
-# memory.x ("region FLASH already defined"). flip-link's stack-overflow
-# protection is covered statically by the mcu-stack-budget CI gate; restoring
-# flip-link here is tracked once there is hardware to validate on.
+# board-h7a3 builds inside the dap/ workspace. The root .cargo/config sets
+# `linker = "flip-link"` (stack anchored BELOW .bss, so a stack overflow
+# HardFaults at the bottom of RAM instead of silently corrupting .bss). This
+# file overrides the linker to plain rust-lld AND sets the correct probe-rs chip
+# (STM32H7A3ZITxQ, vs the root config's stale STM32H743ZITx) — so a flash from
+# here links rust-lld and targets the right part. Do NOT re-list
+# -Tlink.x/-Tdefmt.x here: cargo JOINS target.rustflags across config files, and
+# a second -Tlink.x double-includes memory.x ("region FLASH already defined").
+#
+# Why rust-lld and not flip-link — the real, current reason (verified 2026-12-17):
+#   flip-link now links the board CLEANLY from BOTH dap/ and dap/board-h7a3/. The
+#   old "MEMORY.RAM not found" failure (flip-link's linker-script scan not
+#   locating board-h7a3/memory.x from the workspace root) NO LONGER REPRODUCES
+#   with the current flip-link + the -L path build.rs emits — so this override is
+#   NOT a flip-link workaround anymore. It is kept DELIBERATELY: flip-link FLIPS
+#   the layout (confirmed by llvm-nm — `_stack_start` moves from 0x24100000 at
+#   the top down to ~0x24080a68, stack below .bss), and switching the FLASHED
+#   firmware to that flipped layout is a change that must be validated on real
+#   hardware before it becomes the flash default. No debuggable board is
+#   available right now (see the devboard-swd-fault note), so rust-lld keeps the
+#   flashed layout stable in the meantime. flip-link's overflow protection is
+#   substituted statically by the CI budget gates: mcu-stack-budget / -dynamic
+#   (stack high-water) and mcu-memory-budget (`cargo xtask memory`, real .bss) —
+#   the latter builds the flip-link'd layout from dap/, so CI already proves it
+#   LINKS and FITS the budget; only the on-hardware boot/run check remains. To
+#   adopt flip-link as the flash default, drop the `linker` line below and
+#   validate a boot on a debuggable board — that is the whole remaining step.
 [target.thumbv7em-none-eabihf]
 runner = "probe-rs run --chip STM32H7A3ZITxQ"
 linker = "rust-lld"
