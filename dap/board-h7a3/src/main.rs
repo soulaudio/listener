@@ -26,7 +26,12 @@ use embassy_stm32::mode::Blocking;
 use embassy_stm32::spi::mode::Master;
 use embassy_stm32::spi::{Config as SpiConfig, Spi};
 use embassy_stm32::time::Hertz;
+use embassy_stm32::usb;
+use embassy_stm32::{bind_interrupts, peripherals, Peri};
 use embassy_time::{Delay, Duration, Timer};
+use embassy_usb::class::web_usb::{self, WebUsb};
+use embassy_usb::msos::{self, windows_version};
+use embassy_usb::{Builder, UsbDevice};
 use embedded_hal_bus::spi::ExclusiveDevice;
 use embedded_sdmmc::{
     Block, BlockDevice, BlockIdx, Mode, SdCard, ShortFileName, TimeSource, Timestamp, VolumeIdx,
@@ -44,6 +49,128 @@ use storage_fat32::SdStorage;
 
 #[cfg(feature = "bench")]
 mod bench;
+
+// ---------------------------------------------------------------------------
+// USB device identity (#100): enumerate over CN13 (OTG-FS, PA11=DM / PA12=DP) as
+// "Soul Audio Listener" with the identity VID/PID/serial/bcdDevice. The descriptor
+// values come from `dap_core::identity` (the host-tested source of truth), so the
+// board and the golden tests agree by construction. Spawned BEFORE storage so
+// enumeration is independent of the hand-wired (flaky) SD bus. The 48 MHz USB
+// kernel clock is HSI48 (set in `main`'s RCC config; the board has no HSE).
+// ---------------------------------------------------------------------------
+// The H7A3 has a single USB OTG instance named `USB_OTG_HS` in the PAC; on this
+// board its PA11/PA12 pads run the embedded **full-speed** PHY (CN13), so it is
+// driven via `new_fs` even though the peripheral/IRQ carry the `HS` name.
+bind_interrupts!(struct Irqs {
+    OTG_HS => usb::InterruptHandler<peripherals::USB_OTG_HS>;
+});
+
+type UsbDriver = usb::Driver<'static, peripherals::USB_OTG_HS>;
+
+static USB_EP_OUT: StaticCell<[u8; 256]> = StaticCell::new();
+static USB_CONFIG_DESC: StaticCell<[u8; 256]> = StaticCell::new();
+static USB_BOS_DESC: StaticCell<[u8; 256]> = StaticCell::new();
+static USB_MSOS_DESC: StaticCell<[u8; 256]> = StaticCell::new();
+static USB_CONTROL_BUF: StaticCell<[u8; 128]> = StaticCell::new();
+static USB_SERIAL: StaticCell<heapless::String<{ dap_core::identity::SERIAL_LEN }>> =
+    StaticCell::new();
+static WEBUSB_CONFIG: StaticCell<web_usb::Config<'static>> = StaticCell::new();
+static WEBUSB_STATE: StaticCell<web_usb::State<'static>> = StaticCell::new();
+
+/// bMS vendor request id the host uses to fetch the MS-OS-2.0 descriptor set.
+const MSOS_VENDOR_CODE: u8 = 0x01;
+/// bRequest for WebUSB vendor control requests. MUST differ from
+/// [`MSOS_VENDOR_CODE`] (they are distinct vendor requests on EP0).
+const WEBUSB_VENDOR_CODE: u8 = 0x02;
+
+/// Run the USB device stack forever — its own task so it runs concurrently with
+/// the storage bring-up and the `firmware::step` run loop.
+#[embassy_executor::task]
+async fn usb_task(mut device: UsbDevice<'static, UsbDriver>) -> ! {
+    device.run().await
+}
+
+/// Build the USB device from `dap_core::identity` and spawn its run task.
+fn start_usb(
+    spawner: &Spawner,
+    otg: Peri<'static, peripherals::USB_OTG_HS>,
+    dp: Peri<'static, peripherals::PA12>,
+    dm: Peri<'static, peripherals::PA11>,
+) {
+    use dap_core::identity;
+
+    // The NUCLEO-H7A3ZI-Q is bus-powered via ST-LINK with no reliable VBUS sense
+    // wired (SB21), so disable VBUS detection or the device never sees "powered".
+    let mut driver_cfg = usb::Config::default();
+    driver_cfg.vbus_detection = false;
+    let driver = usb::Driver::new_fs(otg, Irqs, dp, dm, USB_EP_OUT.init([0; 256]), driver_cfg);
+
+    // Serial number = hex of the STM32 96-bit UID, leaked to `'static` for the
+    // string descriptor (built by the host-tested `identity::serial_from_uid`).
+    let serial: &'static str = USB_SERIAL
+        .init(identity::serial_from_uid(&embassy_stm32::uid::uid()))
+        .as_str();
+
+    let mut cfg = embassy_usb::Config::new(identity::VID, identity::PID);
+    cfg.manufacturer = Some(identity::MANUFACTURER);
+    cfg.product = Some(identity::PRODUCT);
+    cfg.serial_number = Some(serial);
+    cfg.device_release = identity::bcd_device_current();
+    // cfg.bcd_usb defaults to UsbVersion::TwoOne (0x0210 == identity::BCD_USB) —
+    // the USB 2.1 level the WebUSB / MS-OS-2.0 BOS descriptors (Step B) require.
+    cfg.max_packet_size_0 = 64;
+    cfg.self_powered = false;
+
+    let mut builder = Builder::new(
+        driver,
+        cfg,
+        USB_CONFIG_DESC.init([0; 256]),
+        USB_BOS_DESC.init([0; 256]),
+        USB_MSOS_DESC.init([0; 256]),
+        USB_CONTROL_BUF.init([0; 128]),
+    );
+
+    // --- WinUSB (Windows auto-bind) ---------------------------------------
+    // The MS-OS-2.0 descriptor set makes Windows load the WinUSB driver against
+    // the vendor interface automatically (no hand-installed .inf), so WebUSB and
+    // libusb reach the device. Linux and macOS ignore it — a vendor-class (0xFF)
+    // interface is directly accessible there — so this is purely the Windows
+    // side of cross-platform support. `bcdUSB = 2.1` (set above) is what makes
+    // the host fetch the BOS + MS-OS descriptors at all.
+    builder.msos_descriptor(windows_version::WIN8_1, MSOS_VENDOR_CODE);
+    builder.msos_feature(msos::CompatibleIdFeatureDescriptor::new("WINUSB", ""));
+
+    // --- WebUSB (Linux / macOS / Windows) ---------------------------------
+    // Adds the vendor-class interface + the WebUSB BOS platform capability + the
+    // landing-page/URL control handler, so a browser (Chrome WebUSB) and the
+    // future Soul Audio Player (#105) can talk to the device on all three OSes.
+    // No landing URL yet (the companion app connects via the capability directly).
+    let webusb_cfg = WEBUSB_CONFIG.init(web_usb::Config {
+        max_packet_size: 64,
+        landing_url: None,
+        vendor_code: WEBUSB_VENDOR_CODE,
+    });
+    let webusb_state = WEBUSB_STATE.init(web_usb::State::new());
+    WebUsb::configure(&mut builder, webusb_state, webusb_cfg);
+
+    let device = builder.build();
+    // embassy-executor 0.10: calling the task fn claims a pool slot and returns
+    // `Result<SpawnToken, _>`; `Spawner::spawn(token)` then enqueues it (`-> ()`).
+    // Our pool holds one, so this only fails if `start_usb` is called twice.
+    match usb_task(device) {
+        Ok(token) => {
+            spawner.spawn(token);
+            obs::info!(
+                "usb: device up — {=str} VID={=u16:04X} PID={=u16:04X} serial={=str}",
+                identity::PRODUCT,
+                identity::VID,
+                identity::PID,
+                serial
+            );
+        }
+        Err(_) => obs::error!("usb: task pool exhausted; device not started"),
+    }
+}
 
 /// A fixed timestamp source for the FAT layer. FAT records a write time on every
 /// file it creates/modifies; this firmware only opens files read-only, so the value
@@ -503,7 +630,7 @@ const _: () = assert!(
 );
 
 #[embassy_executor::main]
-async fn main(_spawner: Spawner) {
+async fn main(spawner: Spawner) {
     // STM32H7 power supply — MUST match the board's hardware or the core locks out the
     // debugger. The NUCLEO-H7A3ZI-Q is wired "Internal SMPS only" (direct SMPS, LDO
     // bypassed) by default [UM2408 §7.4.8, Table 10, Fig 14 — the "-Q" suffix = SMPS].
@@ -522,8 +649,17 @@ async fn main(_spawner: Spawner) {
     // higher SPI throughput.)
     config.rcc.mux.spi123sel = embassy_stm32::rcc::mux::Saisel::PER;
     config.rcc.mux.persel = embassy_stm32::rcc::mux::Persel::HSI;
+    // USB (#100): OTG-FS needs a 48 MHz kernel clock. The NUCLEO-H7A3ZI-Q has no
+    // HSE, so use the on-chip HSI48 RC (CRS trims it against the USB host SOF) and
+    // route the USB clock mux to it. Independent of the SPI3/PER clock above.
+    config.rcc.hsi48 = Some(embassy_stm32::rcc::Hsi48Config::new());
+    config.rcc.mux.usbsel = embassy_stm32::rcc::mux::Usbsel::HSI48;
     let p = embassy_stm32::init(config);
     obs::info!("board-h7a3: boot");
+
+    // Bring USB up FIRST, before storage — so the board enumerates as "Soul Audio
+    // Listener" (#100) even when the SD fails to mount and the board parks below.
+    start_usb(&spawner, p.USB_OTG_HS, p.PA12, p.PA11);
 
     // --- Storage slice bring-up: probe the PmodMicroSD over SPI3 ---
     // Pins are declared once in the dev-board profile `dap_hw_spec::devboard::SD_SPI3`
