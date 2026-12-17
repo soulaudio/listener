@@ -99,6 +99,17 @@ fn start_usb(
 ) {
     use dap_core::identity;
 
+    // The USB pins are declared once in the dev-board profile (ADR 0007); log them
+    // at boot so the firmware<->wiring record lives in one place (parity with SD).
+    for dpin in devboard::USB_CN13 {
+        obs::info!(
+            "usb: pin {=str} = {=str} ({=str})",
+            dpin.signal,
+            dpin.pin,
+            dpin.header
+        );
+    }
+
     // The NUCLEO-H7A3ZI-Q is bus-powered via ST-LINK with no reliable VBUS sense
     // wired (SB21), so disable VBUS detection or the device never sees "powered".
     let mut driver_cfg = usb::Config::default();

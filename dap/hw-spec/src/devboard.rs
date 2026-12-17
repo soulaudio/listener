@@ -71,6 +71,28 @@ pub const SD_SPI3: &[DevPin] = &[
     },
 ];
 
+/// USB device pins (#100): the OTG-FS DM/DP routed to the user-USB connector
+/// **CN13** (a Micro-AB receptacle) via the default-ON solder bridges SB27
+/// (PA11 = DM) / SB26 (PA12 = DP) — see `docs/hardware/BOARD-H7A3-REFERENCE.md`.
+/// Unlike [`SD_SPI3`] these are board-internal routes, not Zio-header jumpers,
+/// but they are declared here so ADR 0007's pin-drift gate covers every pin the
+/// firmware names. embassy owns the AF config at runtime (`Driver::new_fs`); the
+/// board logs this at boot as the single-source record. Production swaps CN13
+/// (Micro-AB) for USB-C — a connector change only (`dap_hw_spec::usb`), not a
+/// pin-logic change.
+pub const USB_CN13: &[DevPin] = &[
+    DevPin {
+        signal: "DM",
+        pin: "PA11",
+        header: "CN13 (SB27)",
+    },
+    DevPin {
+        signal: "DP",
+        pin: "PA12",
+        header: "CN13 (SB26)",
+    },
+];
+
 /// microSD SPI clock, Hz. **Init** must stay in the SD spec's 100–400 kHz window — the
 /// card identification sequence (CMD0/CMD8/ACMD41…) requires it. **Run** is raised after
 /// init for throughput; 8 MHz is conservative for the hand-wired dupont/jumper bus
