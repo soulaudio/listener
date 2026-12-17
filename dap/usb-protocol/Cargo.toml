@@ -1,0 +1,12 @@
+[package]
+name = "soul-usb-protocol"
+version = "0.1.0"
+edition = "2021"
+# Internal crate, never published. Shared by the board-h7a3 firmware (device side)
+# and, via a git dependency, the Soul Audio Player (host side), so both ends speak
+# one golden-tested wire contract (#105). Dependency-free no_std, like msc-scsi.
+publish = false
+description = "Host-testable Soul Audio device vendor USB protocol: command codes and fixed-layout response types shared by the firmware and the player."
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
