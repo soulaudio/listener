@@ -112,6 +112,14 @@ static VOLUME_MGR: StaticCell<DevVolumeMgr> = StaticCell::new();
 static TRACK_NAME: StaticCell<[u8; 12]> = StaticCell::new();
 static TRACK_NAMES: StaticCell<[&'static str; 1]> = StaticCell::new();
 
+/// The device music library, read from the card-baked `.soulidx` catalog over an
+/// [`storage_fat32::SdSource`] on its index file. `N = 0`: the `SdSource` already
+/// buffers a FAT sector, so the repository-level block cache would add nothing.
+/// Lives in a `StaticCell` because it outlives the main loop and is borrowed into
+/// `firmware::step` every tick (an un-baked card falls back to a fixture instead).
+type DapLibrary = dap_core::sd_library::SdLibrary<storage_fat32::SdSource<DevSdCard, FixedTime>, 0>;
+static LIBRARY_CELL: StaticCell<DapLibrary> = StaticCell::new();
+
 /// The SPI clock the card is actually running at after `mount_sd` (the run clock if the
 /// post-init re-clock verified, else the init clock), so the bench can disclose the real
 /// number.
@@ -595,6 +603,11 @@ async fn main(_spawner: Spawner) {
         }
     };
 
+    // Open the card-baked `.soulidx` catalog NOW, while `storage` is still ours (the
+    // `&self` borrow ends here, before `storage` moves into the App below). An
+    // un-baked card has no `.soulidx` → `Err`, handled with a fixture fallback later.
+    let index_source = storage.open_index_source();
+
     // `init_with` (not `init`) so the large `App` is constructed in-place inside
     // `APP_CELL`'s storage rather than built on `main`'s stack and moved — the
     // documented `StaticCell` guidance for big `T` ("If T is big, [init] is likely
@@ -656,11 +669,29 @@ async fn main(_spawner: Spawner) {
     let mut now_ms: u64 = 0;
     const PERIOD_MS: u64 = 20;
 
-    // The music library the UI reads. For now a built-in FixtureLibrary, so the
-    // routed Albums/Artists/… lists render real row widgets on the panel; the
-    // SD-baked `dap_core::sd_library::SdLibrary` swaps in here once the card's
-    // `.soulidx` is opened as a SeekSource (device-data wiring step).
-    let library = dap_core::library::FixtureLibrary;
+    // The music library the UI reads: the real SD-baked `.soulidx` catalog if the
+    // card is baked, else a built-in fixture so an un-baked card still shows a
+    // browsable list rather than a blank panel.
+    let fixture = dap_core::library::FixtureLibrary;
+    let sd_library: Option<&'static DapLibrary> = match index_source {
+        Ok(src) => {
+            obs::info!("board-h7a3: .soulidx catalog opened — browsing the SD library");
+            let lib: &'static DapLibrary =
+                LIBRARY_CELL.init(dap_core::sd_library::SdLibrary::new(src));
+            Some(lib)
+        }
+        Err(e) => {
+            obs::warn!(
+                "board-h7a3: no .soulidx catalog ({}) — browsing the built-in fixture library",
+                defmt::Debug2Format(&e)
+            );
+            None
+        }
+    };
+    let library: &dyn dap_core::library::Library = match sd_library {
+        Some(lib) => lib,
+        None => &fixture,
+    };
 
     // Land on the Albums list so the panel opens straight into the routed library
     // browse view (the clearest on-device proof of the data path) rather than the
@@ -671,7 +702,7 @@ async fn main(_spawner: Spawner) {
         // The one run-loop step this board and `dap-sim`'s
         // `tests/firmware_step.rs` both call -- see `dap_core::firmware`'s
         // module docs ("test what you ship").
-        let outcome = firmware::step(app, now_ms, &mut last_render_ms, &library);
+        let outcome = firmware::step(app, now_ms, &mut last_render_ms, library);
 
         if outcome.tick.play_pause_toggled {
             obs::info!("board-h7a3: play/pause toggled");

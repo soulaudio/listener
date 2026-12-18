@@ -19,11 +19,14 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+use core::ops::ControlFlow;
+
 use dap_core::obs::{self, Health, HealthCheck};
 use dap_core::ports::Storage;
 use embedded_io::{BufRead, ErrorKind, ErrorType, Read, Seek, SeekFrom};
 use embedded_sdmmc::{
-    BlockDevice, Mode, RawDirectory, RawFile, TimeSource, VolumeIdx, VolumeManager,
+    BlockDevice, LfnBuffer, Mode, RawDirectory, RawFile, ShortFileName, TimeSource, VolumeIdx,
+    VolumeManager,
 };
 
 /// Errors from the FAT32 storage adapter. Deliberately non-generic (the specific
@@ -61,6 +64,12 @@ impl embedded_io::Error for SdError {
 /// Internal read buffer size — one FAT sector. `fill_buf`/`read` refill a sector
 /// at a time; the decoders do their own larger-grained buffering on top.
 const CAP: usize = 512;
+
+/// The baked catalog's directory and index-file names (written by
+/// `soul_audio_import::export`). Both are VFAT **long** names — not FAT 8.3 — so
+/// they are opened by long name (see [`SdStorage::open_index_source`]).
+const INDEX_DIR: &str = ".soulidx";
+const INDEX_FILE: &str = "index.sidx";
 
 /// A seekable, bufferable byte source over one open FAT32 file. Reads go through
 /// the shared `&'static VolumeManager` via the file's [`RawFile`] handle; a small
@@ -192,6 +201,63 @@ impl<D: BlockDevice + 'static, T: TimeSource + 'static> SdStorage<D, T> {
             root,
             names,
             last: Health::Ok,
+        })
+    }
+
+    /// Open the baked `.soulidx/index.sidx` catalog as an [`SdSource`] the device
+    /// library reader ([`dap_core::sd_library::SdLibrary`]) opens over.
+    ///
+    /// `.soulidx` and `index.sidx` are VFAT **long** names (not FAT 8.3), so the
+    /// usual `open_dir`/`open_file_in_dir` (which take 8.3 names) cannot address
+    /// them. Instead the `.soulidx` directory is located by iterating the root for
+    /// its long name and reusing the 8.3 alias the OS always generates for it (so
+    /// embedded-sdmmc can re-open it), then the index file is opened with
+    /// `open_long_name_file_in_dir`. The `.soulidx` directory handle is transient
+    /// and closed immediately; only the index file stays open (inside the returned
+    /// source), leaving 3 of 4 file handles and 3 of 4 dir handles free for
+    /// playback. Reuses the volume + root this `SdStorage` already holds, so it
+    /// never re-opens the (single) volume.
+    ///
+    /// # Errors
+    /// [`SdError::OutOfRange`] if the card has no `.soulidx/` directory — e.g. it
+    /// has not been baked yet, which the caller can treat as "no library" and fall
+    /// back; [`SdError::Fs`] on any filesystem/open error.
+    pub fn open_index_source(&self) -> Result<SdSource<D, T>, SdError> {
+        // Locate `.soulidx` by its long name, capturing its 8.3 alias (ShortFileName
+        // is Copy) so embedded-sdmmc can re-open the directory.
+        let mut lfn_storage = [0u8; 256];
+        let mut lfn = LfnBuffer::new(&mut lfn_storage);
+        let mut short: Option<ShortFileName> = None;
+        self.vm
+            .iterate_dir_lfn(self.root, &mut lfn, |entry, long| {
+                if entry.attributes.is_directory() && long == Some(INDEX_DIR) {
+                    short = Some(entry.name);
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            })
+            .map_err(|_| SdError::Fs)?;
+        let short = short.ok_or(SdError::OutOfRange)?;
+
+        let dir = self
+            .vm
+            .open_dir(self.root, short)
+            .map_err(|_| SdError::Fs)?;
+        let file = self
+            .vm
+            .open_long_name_file_in_dir(dir, INDEX_FILE, Mode::ReadOnly);
+        // Free the transient `.soulidx` directory handle regardless of the result.
+        let _ = self.vm.close_dir(dir);
+        let file = file.map_err(|_| SdError::Fs)?;
+
+        Ok(SdSource {
+            vm: self.vm,
+            file,
+            buf: [0; CAP],
+            buf_start: 0,
+            buf_len: 0,
+            buf_cur: 0,
         })
     }
 }
