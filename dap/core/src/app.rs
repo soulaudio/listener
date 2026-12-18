@@ -439,6 +439,9 @@ impl<
         // a partial refresh would need. (Each screen clears the whole frame first, so
         // today that rectangle is the full panel — still a flash-free partial, and the
         // policy is already region-shaped for when per-widget redraw lands.)
+        // Wall-clock for the status bar. No RTC is wired yet (tracked on #117), so
+        // this is a placeholder until the board supplies real time.
+        let clock = "--:--";
         let mut tracker = DirtyTracker::new(&mut self.display);
         if screen == Screen::NowPlaying {
             let view = NowPlayingView {
@@ -448,6 +451,7 @@ impl<
                 volume: self.volume,
                 battery_permille,
                 playing,
+                time: clock,
             };
             now_playing::render(&mut tracker, &view)?;
         } else {
@@ -465,6 +469,8 @@ impl<
                 active_tab: screen.active_tab(),
                 now_playing,
                 playing,
+                time: clock,
+                battery_permille,
             };
             menu::render(&mut tracker, &view)?;
         }

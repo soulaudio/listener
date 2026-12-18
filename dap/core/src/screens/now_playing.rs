@@ -11,7 +11,9 @@
 
 use core::fmt::Write as _;
 
-use eink_ui::{col, row, Glyph, Icon, ProgressBar, Role, Spacer, Text, TextScale, Theme, Widget};
+use eink_ui::{
+    col, row, Battery, Glyph, Icon, ProgressBar, Role, Spacer, Text, TextScale, Theme, Widget,
+};
 use embedded_graphics::prelude::*;
 use heapless::String;
 
@@ -35,6 +37,8 @@ pub struct NowPlayingView<'a> {
     pub battery_permille: u16,
     /// Whether the deck is actively playing (drives the status icon).
     pub playing: bool,
+    /// Wall-clock time for the status bar, e.g. `"14:30"`.
+    pub time: &'a str,
 }
 
 /// Draw `view` onto `d`: a white background, then a play/pause icon beside the
@@ -71,10 +75,17 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
     let vol_pct = (view.volume.clamp(0.0, 1.0) * 100.0) as u32;
     let _ = write!(vol_buf, "VOL {vol_pct:>3}%");
 
-    let mut batt_buf: String<16> = String::new();
-    let _ = write!(batt_buf, "BATT {:>3}%", view.battery_permille / 10);
-
     let screen = col((
+        // Status bar: clock + battery indicator, pushed to the right.
+        row((
+            Spacer::new(),
+            Text::new(view.time)
+                .scale(TextScale::Caption)
+                .role(Role::Muted),
+            Battery::new(view.battery_permille),
+        ))
+        .gap(eink_ui::Space::Sm)
+        .align(eink_ui::Align::Center),
         // Header: play/pause icon beside the title.
         row((
             Icon::new(glyph, 40),
@@ -87,12 +98,8 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
         Text::new(&time_buf)
             .scale(TextScale::Caption)
             .role(Role::Muted),
-        // Volume on the left, battery pushed to the right.
-        row((
-            Text::new(&vol_buf).scale(TextScale::Caption),
-            Spacer::new(),
-            Text::new(&batt_buf).scale(TextScale::Caption),
-        )),
+        // Volume (battery moved to the status bar).
+        Text::new(&vol_buf).scale(TextScale::Caption),
     ))
     .padding(eink_ui::Space::Lg)
     .gap(eink_ui::Space::Lg);
@@ -193,6 +200,7 @@ mod tests {
             volume: 0.75,
             battery_permille: 823,
             playing: true,
+            time: "14:30",
         }
     }
 

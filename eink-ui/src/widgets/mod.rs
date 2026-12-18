@@ -4,6 +4,7 @@
 //! [`col`]) and [`Stack`]. The browse primitive: [`List`]. An `alloc`-gated
 //! owned-text `Label` follows in a later phase.
 
+mod battery;
 mod button;
 mod container;
 mod flex;
@@ -15,6 +16,7 @@ mod spacer;
 mod stack;
 mod text;
 
+pub use battery::Battery;
 pub use button::Button;
 pub use container::Container;
 pub use flex::{col, row, Flex};

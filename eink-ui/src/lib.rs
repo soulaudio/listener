@@ -45,5 +45,6 @@ pub use refresh::{DirtyRegion, DirtyTracker, RefreshKind, RefreshPolicy};
 pub use theme::{Role, Space, TextScale, Theme};
 pub use widget::{Constraints, DrawError, Size, Widget};
 pub use widgets::{
-    col, row, Button, Container, Flex, Glyph, Icon, Image, List, ProgressBar, Spacer, Stack, Text,
+    col, row, Battery, Button, Container, Flex, Glyph, Icon, Image, List, ProgressBar, Spacer,
+    Stack, Text,
 };

@@ -114,6 +114,7 @@ fn render_ui() -> Frame {
         volume: 0.60,
         battery_permille: 820,
         playing: true,
+        time: "14:30",
     };
     now_playing::render(&mut d, &view).expect("now_playing render");
     let mut lum = vec![255u8; (w * h) as usize];

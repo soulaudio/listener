@@ -99,6 +99,7 @@ fn now_playing_display_path_is_alloc_free() {
         volume: 0.75,
         battery_permille: 823,
         playing: true,
+        time: "14:30",
     };
 
     // Warm the display up once outside the measured window (nothing here should

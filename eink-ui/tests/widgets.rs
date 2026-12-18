@@ -3,8 +3,8 @@
 
 use eink_ui::testing::Framebuffer;
 use eink_ui::{
-    Button, Constraints, Glyph, Icon, Image, List, ProgressBar, Role, Size, Space, Text, TextScale,
-    Theme, Widget,
+    Battery, Button, Constraints, Glyph, Icon, Image, List, ProgressBar, Role, Size, Space, Text,
+    TextScale, Theme, Widget,
 };
 use embedded_graphics::geometry::Point;
 use embedded_graphics::pixelcolor::GrayColor;
@@ -244,5 +244,28 @@ fn image_gray4_high_nibble_is_the_left_pixel() {
         luma_at(&fb, 1, 0),
         15,
         "right pixel is the low nibble (white)"
+    );
+}
+
+#[test]
+fn battery_measures_to_its_fixed_size() {
+    let theme = Theme::default();
+    let size = Battery::new(500).measure(Constraints::loose(Size::new(200, 200)), &theme);
+    // BODY_W(22) + NUB_W(2) wide, BODY_H(11) tall.
+    assert_eq!(size, Size::new(24, 11));
+}
+
+#[test]
+fn battery_fill_scales_with_charge() {
+    let theme = Theme::default();
+    let full = render_in(&Battery::new(1000), &theme, 24, 11);
+    let empty = render_in(&Battery::new(0), &theme, 24, 11);
+    assert!(
+        full.coverage() > empty.coverage(),
+        "a full battery inks more than an empty one"
+    );
+    assert!(
+        empty.coverage() > 0.0,
+        "even an empty battery draws its outline + nub"
     );
 }

@@ -12,7 +12,9 @@
 //! tree, no retained state. The selected row (the rotary cursor) is highlighted by the
 //! [`List`] widget; a compact now-playing strip is docked at the bottom.
 
-use eink_ui::{col, row, Glyph, Icon, List, Role, Space, Spacer, Text, TextScale, Theme, Widget};
+use eink_ui::{
+    col, row, Battery, Glyph, Icon, List, Role, Space, Spacer, Text, TextScale, Theme, Widget,
+};
 use embedded_graphics::prelude::*;
 
 use crate::display::{DisplayError, Gray4};
@@ -31,6 +33,10 @@ pub struct MenuView<'a> {
     pub now_playing: &'a str,
     /// Whether the deck is playing (drives the strip's play/pause glyph).
     pub playing: bool,
+    /// Wall-clock time for the status bar, e.g. `"14:30"`.
+    pub time: &'a str,
+    /// Battery charge for the status-bar indicator, per-mille (`0..=1000`).
+    pub battery_permille: u16,
 }
 
 /// Draw the sidebar menu onto `d`: an eyebrow header, the six browse tabs as a
@@ -86,9 +92,20 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
     };
 
     let screen = col((
-        Text::new(i18n::t(Msg::BrandWordmark))
-            .scale(TextScale::Caption)
-            .role(Role::Muted),
+        // Status bar: the wordmark on the left, the clock + battery indicator on the
+        // right (per the status-bar convention).
+        row((
+            Text::new(i18n::t(Msg::BrandWordmark))
+                .scale(TextScale::Caption)
+                .role(Role::Muted),
+            Spacer::new(),
+            Text::new(view.time)
+                .scale(TextScale::Caption)
+                .role(Role::Muted),
+            Battery::new(view.battery_permille),
+        ))
+        .gap(Space::Sm)
+        .align(eink_ui::Align::Center),
         menu,
         Spacer::new(), // push the now-playing strip to the bottom
         row((
@@ -154,6 +171,8 @@ mod tests {
             active_tab: Screen::Albums,
             now_playing: "Nothing playing",
             playing: false,
+            time: "14:30",
+            battery_permille: 820,
         }
     }
 
