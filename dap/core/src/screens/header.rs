@@ -45,7 +45,7 @@ pub fn status_bar(time: &str, battery_permille: u16) -> impl Widget + '_ {
 /// the row spans the panel and the [`Spacer`] pushes the icons to the right edge.
 pub fn content_header(title: &str) -> impl Widget + '_ {
     row((
-        Text::new(title).scale(TextScale::Title),
+        Text::new(title).scale(TextScale::Display),
         Spacer::new(),
         Icon::new(Glyph::Grid, ACTION_ICON),
         Icon::new(Glyph::Sort, ACTION_ICON),

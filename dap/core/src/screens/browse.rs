@@ -71,7 +71,7 @@ where
         let item = row((
             Cover::new(THUMB_PX),
             col((
-                Text::new(r.name).scale(TextScale::Body),
+                Text::new(r.name).scale(TextScale::Title),
                 Text::new(r.detail.unwrap_or(""))
                     .scale(TextScale::Caption)
                     .role(Role::Muted),

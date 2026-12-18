@@ -71,7 +71,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
     let screen = col((
         // Header: title + repeat/shuffle action icons.
         row((
-            Text::new(i18n_now_playing()).scale(TextScale::Title),
+            Text::new(i18n_now_playing()).scale(TextScale::Display),
             Spacer::new(),
             Icon::new(Glyph::Repeat, ACTION_ICON).role(Role::Muted),
             Icon::new(Glyph::Shuffle, ACTION_ICON).role(Role::Muted),
@@ -98,7 +98,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
         .align(Align::Center),
         // Track title + artist, centered.
         col((
-            Text::new(view.title).scale(TextScale::Title),
+            Text::new(view.title).scale(TextScale::Display),
             Text::new(view.artist)
                 .scale(TextScale::Body)
                 .role(Role::Muted),

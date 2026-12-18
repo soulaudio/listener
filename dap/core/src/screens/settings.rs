@@ -50,7 +50,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(d: &mut D) -> Result<(), DisplayErro
     .align(Align::Stretch);
 
     let screen = col((
-        Text::new(i18n::t(Msg::Settings)).scale(TextScale::Title),
+        Text::new(i18n::t(Msg::Settings)).scale(TextScale::Display),
         list,
     ))
     .align(Align::Stretch)
