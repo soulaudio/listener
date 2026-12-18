@@ -157,8 +157,6 @@ impl Shot {
             }
             Shot::Albums => {
                 let view = BrowseView {
-                    time: "14:30",
-                    battery_permille: 820,
                     heading: Msg::Albums,
                     items: &[
                         "Golden Hour",
@@ -174,8 +172,6 @@ impl Shot {
             }
             Shot::Artists => {
                 let view = BrowseView {
-                    time: "14:30",
-                    battery_permille: 820,
                     heading: Msg::Artists,
                     items: &[
                         "Daft Punk",
@@ -191,8 +187,6 @@ impl Shot {
             }
             Shot::Playlists => {
                 let view = BrowseView {
-                    time: "14:30",
-                    battery_permille: 820,
                     heading: Msg::Playlists,
                     items: &[
                         "Focus",
@@ -208,8 +202,6 @@ impl Shot {
             }
             Shot::Tracks => {
                 let view = BrowseView {
-                    time: "14:30",
-                    battery_permille: 820,
                     heading: Msg::Tracks,
                     items: &[
                         "Golden Hour",

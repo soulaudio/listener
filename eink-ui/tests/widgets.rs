@@ -182,6 +182,10 @@ fn icon_measures_square_and_draws_ink() {
         Glyph::Stop,
         Glyph::Next,
         Glyph::Prev,
+        Glyph::Grid,
+        Glyph::Sort,
+        Glyph::Search,
+        Glyph::Shuffle,
     ] {
         let fb = render_in(&Icon::new(glyph, 24), &theme, 24, 24);
         assert!(fb.coverage() > 0.0, "{glyph:?} draws ink");

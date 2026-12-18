@@ -1,11 +1,14 @@
 //! The browse-list screen — one renderer shared by every per-axis page (Albums,
 //! Artists, Playlists, Genres, Tracks).
 //!
-//! Each page is the shared [status-bar header](super::header), a heading (the
-//! axis name, localized), and a selectable [`List`] of item names. Only the data
-//! differs between pages; the chrome is identical, so there is exactly one render
-//! path to keep consistent. `no_std`/no-alloc: the row widgets live in a
-//! fixed-capacity stack [`Vec`].
+//! Each page is the [content header](super::header::content_header) (the axis
+//! title + the Grid/Sort/Search/Shuffle action icons) over a selectable [`List`]
+//! of item names. Only the data differs between pages; the chrome is identical, so
+//! there is exactly one render path to keep consistent. `no_std`/no-alloc: the row
+//! widgets live in a fixed-capacity stack [`Vec`].
+//!
+//! (Cover thumbnails + name/artist subtitles per the reference are a follow-up
+//! once the metadata/art pipeline lands — #109.)
 
 use eink_ui::{col, Align, List, Role, Space, Text, TextScale, Theme, Widget};
 use embedded_graphics::prelude::*;
@@ -22,11 +25,8 @@ pub const MAX_ROWS: usize = 12;
 /// the current axis + the library slice for it.
 #[derive(Debug, Clone, Copy)]
 pub struct BrowseView<'a> {
-    /// Wall-clock string for the header, e.g. `"14:30"`.
-    pub time: &'a str,
-    /// Battery charge for the header indicator, per-mille (`0..=1000`).
-    pub battery_permille: u16,
-    /// The axis heading — `Msg::Albums`, `Msg::Artists`, … (localized).
+    /// The axis heading — `Msg::Albums`, `Msg::Artists`, … (localized). It is the
+    /// content header's title.
     pub heading: Msg,
     /// Item names to list (album/artist/track titles). Shown up to [`MAX_ROWS`].
     pub items: &'a [&'a str],
@@ -56,14 +56,10 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
         .highlight(Role::Faint)
         .gap(Space::Sm);
 
-    let screen = col((
-        super::header::status_bar(view.time, view.battery_permille),
-        Text::new(i18n::t(view.heading)).scale(TextScale::Title),
-        list,
-    ))
-    .align(Align::Stretch)
-    .padding(Space::Md)
-    .gap(Space::Md);
+    let screen = col((super::header::content_header(i18n::t(view.heading)), list))
+        .align(Align::Stretch)
+        .padding(Space::Md)
+        .gap(Space::Md);
 
     let area = d.bounding_box();
     let theme = Theme::default();
@@ -114,8 +110,6 @@ mod tests {
 
     fn view() -> BrowseView<'static> {
         BrowseView {
-            time: "14:30",
-            battery_permille: 820,
             heading: Msg::Albums,
             items: &["Golden Hour", "Random Access Memories", "In Rainbows"],
             selected: 1,

@@ -12,9 +12,12 @@
 //! spans the panel and the [`Spacer`] can push the clock+battery to the right
 //! edge (a content-width row would leave them clustered on the left).
 
-use eink_ui::{row, Align, Battery, Role, Space, Spacer, Text, TextScale, Widget};
+use eink_ui::{row, Align, Battery, Glyph, Icon, Role, Space, Spacer, Text, TextScale, Widget};
 
 use crate::i18n::{self, Msg};
+
+/// Action-icon size for the content header, in pixels.
+const ACTION_ICON: u32 = 16;
 
 /// Build the status-bar header: `[SOUL AUDIO]  ····  [HH:MM] [battery]`.
 ///
@@ -32,6 +35,25 @@ pub fn status_bar(time: &str, battery_permille: u16) -> impl Widget + '_ {
     ))
     .gap(Space::Sm)
     .align(Align::Start)
+}
+
+/// Build a content-screen header: a bold `title` on the left, then the Grid /
+/// Sort / Search / Shuffle action icons on the right (per the reference). Used by
+/// the browse and detail screens in place of the status bar.
+///
+/// Like [`status_bar`], relies on its parent column being [`Align::Stretch`] so
+/// the row spans the panel and the [`Spacer`] pushes the icons to the right edge.
+pub fn content_header(title: &str) -> impl Widget + '_ {
+    row((
+        Text::new(title).scale(TextScale::Title),
+        Spacer::new(),
+        Icon::new(Glyph::Grid, ACTION_ICON),
+        Icon::new(Glyph::Sort, ACTION_ICON),
+        Icon::new(Glyph::Search, ACTION_ICON),
+        Icon::new(Glyph::Shuffle, ACTION_ICON),
+    ))
+    .gap(Space::Sm)
+    .align(Align::Center)
 }
 
 #[cfg(test)]
