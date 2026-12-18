@@ -58,7 +58,7 @@ where
     let w = area.size.width;
     let h = area.size.height;
 
-    let pad = theme.space(Space::Md);
+    let pad = theme.space(Space::Lg);
     let inner_w = w.saturating_sub(pad.saturating_mul(2));
     let pad_i = i32::try_from(pad).unwrap_or(0);
 

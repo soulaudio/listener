@@ -68,32 +68,37 @@ where
         let Some(r) = view.library.row(view.axis, idx) else {
             break;
         };
+        let selected = idx == view.selected;
+        // The selected row's name is bold-italic; artists are italic throughout.
+        let name = Text::new(r.name).scale(TextScale::Title);
+        let name = if selected { name.italic() } else { name };
         let item = row((
             Cover::new(THUMB_PX),
             col((
-                Text::new(r.name).scale(TextScale::Title),
+                name,
                 Text::new(r.detail.unwrap_or(""))
                     .scale(TextScale::Caption)
-                    .role(Role::Muted),
+                    .role(Role::Muted)
+                    .italic(),
             ))
             .gap(Space::Xs),
             Spacer::new(),
-            Dot::new(idx == view.selected),
+            Dot::new(selected),
         ))
         .gap(Space::Sm)
         .align(Align::Center);
         let _ = rows.push(item);
     }
 
-    let list = List::new(rows.as_slice()).gap(Space::Sm);
+    let list = List::new(rows.as_slice()).gap(Space::Md);
 
     let screen = col((
         super::header::content_header(i18n::t(view.axis.heading())),
         list,
     ))
     .align(Align::Stretch)
-    .padding(Space::Md)
-    .gap(Space::Md);
+    .padding(Space::Lg)
+    .gap(Space::Lg);
 
     let area = d.bounding_box();
     let theme = Theme::default();

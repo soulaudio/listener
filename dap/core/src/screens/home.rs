@@ -81,7 +81,8 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
         row((
             Text::new(i18n::t(Msg::NowPlaying))
                 .scale(TextScale::Caption)
-                .role(Role::Muted),
+                .role(Role::Muted)
+                .italic(),
             Spacer::new(),
             Icon::new(np_glyph, PLAY_ICON).role(Role::Muted),
         ))
@@ -93,7 +94,8 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
                 Text::new(view.album).scale(TextScale::Body),
                 Text::new(view.artist)
                     .scale(TextScale::Caption)
-                    .role(Role::Muted),
+                    .role(Role::Muted)
+                    .italic(),
             ))
             .gap(Space::Xs),
         ))
@@ -105,12 +107,14 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
 
     // 3. Nav list — the five axes in display type with trailing dots.
     let nav_item = |axis: Axis, i: usize| {
-        row((
-            Text::new(i18n::t(axis.heading())).scale(TextScale::Display),
-            Spacer::new(),
-            Dot::new(i == view.selected),
-        ))
-        .align(Align::Center)
+        // The current row is bold-italic, like the reference.
+        let label = Text::new(i18n::t(axis.heading())).scale(TextScale::Display);
+        let label = if i == view.selected {
+            label.italic()
+        } else {
+            label
+        };
+        row((label, Spacer::new(), Dot::new(i == view.selected))).align(Align::Center)
     };
     let nav = col((
         nav_item(Axis::Albums, 0),
@@ -124,7 +128,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
 
     let screen = col((status, now_playing, nav))
         .align(Align::Stretch)
-        .padding(Space::Md)
+        .padding(Space::Lg)
         .gap(Space::Xl);
 
     let area = d.bounding_box();

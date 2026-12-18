@@ -54,7 +54,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(d: &mut D) -> Result<(), DisplayErro
         list,
     ))
     .align(Align::Stretch)
-    .padding(Space::Md)
+    .padding(Space::Lg)
     .gap(Space::Lg);
 
     let area = d.bounding_box();

@@ -78,10 +78,11 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
         ))
         .gap(Space::Sm)
         .align(Align::Center),
-        // Album subtitle.
+        // Album subtitle (italic, per the reference).
         Text::new(view.album)
             .scale(TextScale::Body)
-            .role(Role::Muted),
+            .role(Role::Muted)
+            .italic(),
         // Large cover artwork (centered within the stretched row).
         Cover::new(COVER_PX),
         // Inline progress: elapsed, a bar filling the middle, total.
@@ -107,7 +108,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
         .align(Align::Center),
     ))
     .align(Align::Stretch)
-    .padding(Space::Md)
+    .padding(Space::Lg)
     .gap(Space::Md);
 
     let area = d.bounding_box();
