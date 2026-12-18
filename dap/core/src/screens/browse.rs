@@ -41,6 +41,9 @@ pub struct BrowseView<'a, L: Library + ?Sized> {
     pub selected: usize,
     /// Index of the first visible row — the virtualization scroll offset.
     pub scroll: usize,
+    /// Show a leading cover thumbnail per row (Albums). `false` for text-first
+    /// lists like Songs, matching the reference.
+    pub covers: bool,
 }
 
 /// A list row: a cover thumbnail, a flexible two-line name/detail block (which
@@ -72,9 +75,14 @@ where
         // The selected row's name is bold-italic; artists are italic throughout.
         let name = Text::new(r.name).scale(TextScale::Title);
         let name = if selected { name.italic() } else { name };
-        let cover = match view.library.cover(view.axis, idx, THUMB_PX) {
-            Some(data) => Cover::image(THUMB_PX, data),
-            None => Cover::new(THUMB_PX),
+        let cover = if view.covers {
+            match view.library.cover(view.axis, idx, THUMB_PX) {
+                Some(data) => Cover::image(THUMB_PX, data),
+                None => Cover::new(THUMB_PX),
+            }
+        } else {
+            // No thumbnail (text-first list); a zero-size cover draws nothing.
+            Cover::new(0)
         };
         let item = row((
             cover,
@@ -171,6 +179,7 @@ mod tests {
                 library: &lib,
                 selected,
                 scroll,
+                covers: true,
             },
         )
         .expect("browse render");

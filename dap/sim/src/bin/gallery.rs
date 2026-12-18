@@ -177,6 +177,7 @@ impl Shot {
                         library: lib,
                         selected: 1,
                         scroll: 0,
+                        covers: true,
                     },
                 )
                 .expect("browse render");
@@ -189,6 +190,7 @@ impl Shot {
                         library: lib,
                         selected: 2,
                         scroll: 0,
+                        covers: false,
                     },
                 )
                 .expect("browse render");
@@ -213,6 +215,7 @@ impl Shot {
                         library: lib,
                         selected: 2,
                         scroll: 0,
+                        covers: false,
                     },
                 )
                 .expect("browse render");

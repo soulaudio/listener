@@ -69,6 +69,9 @@ impl Widget for Cover<'_> {
         rect: Rectangle,
         theme: &Theme,
     ) -> Result<(), DrawError<D::Error>> {
+        if self.size == 0 {
+            return Ok(()); // a zero-size cover (e.g. a text-first list) draws nothing
+        }
         if let Some(data) = self.image {
             // Real artwork: the bitmap is `size` wide and centered/clipped by Image.
             return Image::new(data, self.size).draw(target, rect, theme);

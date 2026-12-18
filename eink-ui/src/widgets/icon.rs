@@ -5,7 +5,7 @@ use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::Point;
 use embedded_graphics::pixelcolor::Gray4;
 use embedded_graphics::primitives::{
-    Circle, Line, Primitive, PrimitiveStyleBuilder, Rectangle, Triangle,
+    Circle, Line, Primitive, PrimitiveStyleBuilder, Rectangle, RoundedRectangle, Triangle,
 };
 use embedded_graphics::Drawable;
 
@@ -179,14 +179,28 @@ impl Widget for Icon {
                 }
             }
             Glyph::Sort => {
-                // Three left-aligned lines of descending length.
+                // Three left-aligned decreasing lines, plus a down arrow on the
+                // right (the reference's "sort descending").
                 let step = (h / 3).max(1);
-                for (i, len) in [w, w * 2 / 3, w / 3].into_iter().enumerate() {
+                let ll = w * 11 / 20; // lines occupy the left ~55%
+                for (i, len) in [ll, ll * 2 / 3, ll / 3].into_iter().enumerate() {
                     let ly = y0 + (i as u32 * step + step / 2) as i32;
                     Line::new(Point::new(x0, ly), Point::new(x0 + len as i32, ly))
                         .into_styled(stroke)
                         .draw(target)?;
                 }
+                let ax = x1 - (w / 6) as i32;
+                Line::new(Point::new(ax, y0), Point::new(ax, y1))
+                    .into_styled(stroke)
+                    .draw(target)?;
+                let a = (w / 4).max(2) as i32;
+                Triangle::new(
+                    Point::new(ax, y1),
+                    Point::new(ax - a / 2, y1 - a),
+                    Point::new(ax + a / 2, y1 - a),
+                )
+                .into_styled(fill)
+                .draw(target)?;
             }
             Glyph::Search => {
                 // A ring filling most of the box, plus a short handle off its
@@ -226,28 +240,37 @@ impl Widget for Icon {
                 .draw(target)?;
             }
             Glyph::Repeat => {
-                // Two stacked horizontal bars with opposed arrowheads (a cycle):
-                // top bar points right, bottom bar points left.
+                // A rounded-rectangle loop with directional arrowheads — the
+                // top-right points right, the bottom-left points left (the
+                // reference's repeat icon).
                 let a = (w / 4).max(2) as i32;
-                let ty = y0.saturating_add((h / 4) as i32);
-                let by = y1.saturating_sub((h / 4) as i32);
-                Line::new(Point::new(x0, ty), Point::new(x1, ty))
-                    .into_styled(stroke)
-                    .draw(target)?;
+                let inset = (a / 2).max(1);
+                let iw = w.saturating_sub((inset as u32).saturating_mul(2));
+                let ih = h.saturating_sub((inset as u32).saturating_mul(2));
+                let left = x0 + inset;
+                let top = y0 + inset;
+                let right = x1 - inset;
+                let bottom = y1 - inset;
+                let radius = (ih / 4).max(2);
+                RoundedRectangle::with_equal_corners(
+                    Rectangle::new(Point::new(left, top), Size::new(iw, ih).to_eg()),
+                    Size::new(radius, radius).to_eg(),
+                )
+                .into_styled(stroke)
+                .draw(target)?;
+                // Arrowhead on the top edge (points right) — covers the top-right turn.
                 Triangle::new(
-                    Point::new(x1, ty),
-                    Point::new(x1 - a, ty - a / 2),
-                    Point::new(x1 - a, ty + a / 2),
+                    Point::new(right + inset, top),
+                    Point::new(right - a / 2, top - a / 2),
+                    Point::new(right - a / 2, top + a / 2),
                 )
                 .into_styled(fill)
                 .draw(target)?;
-                Line::new(Point::new(x0, by), Point::new(x1, by))
-                    .into_styled(stroke)
-                    .draw(target)?;
+                // Arrowhead on the bottom edge (points left).
                 Triangle::new(
-                    Point::new(x0, by),
-                    Point::new(x0 + a, by - a / 2),
-                    Point::new(x0 + a, by + a / 2),
+                    Point::new(left - inset, bottom),
+                    Point::new(left + a / 2, bottom - a / 2),
+                    Point::new(left + a / 2, bottom + a / 2),
                 )
                 .into_styled(fill)
                 .draw(target)?;

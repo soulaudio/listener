@@ -12,7 +12,8 @@
 //! `no_std`/no-alloc: no per-row allocation; each cell is drawn then discarded.
 
 use eink_ui::{
-    row, Align, Avatar, Constraints, Dot, Role, Size, Space, Spacer, Text, TextScale, Theme, Widget,
+    row, Align, Avatar, Constraints, Dot, Flexible, Role, Size, Space, Text, TextScale, Theme,
+    Widget,
 };
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
@@ -115,11 +116,13 @@ where
         // Name + trailing dot, across the cell width below the avatar.
         let name_y = cy_i + i32::try_from(AVATAR_PX + text_gap).unwrap_or(0);
         let name_rect = Rectangle::new(Point::new(cx_i, name_y), Size::new(cell_w, NAME_H).to_eg());
+        // The name fills the cell (so it truncates rather than overrunning into
+        // the neighbouring column), with the selection dot pinned to the right.
         row((
-            Text::new(r.name).scale(TextScale::Body),
-            Spacer::new(),
+            Flexible::new(Text::new(r.name).scale(TextScale::Body)),
             Dot::new(idx == view.selected),
         ))
+        .gap(Space::Xs)
         .align(Align::Center)
         .draw(d, name_rect, &theme)
         .map_err(|_| DisplayError::Bus)?;

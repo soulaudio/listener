@@ -62,9 +62,8 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
 ) -> Result<(), DisplayError> {
     d.clear(Gray4::WHITE).map_err(|_| DisplayError::Bus)?;
 
-    // 1. Status bar: time toward center, battery pinned right.
+    // 1. Status bar: time on the left, battery pinned right.
     let status = row((
-        Spacer::new(),
         Text::new(view.time)
             .scale(TextScale::Caption)
             .role(Role::Muted),
