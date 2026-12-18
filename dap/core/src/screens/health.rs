@@ -2,7 +2,7 @@
 //! degraded or failed system (see [`crate::doctor`]).
 //!
 //! Layout, top to bottom: the Soul mark, a localized headline for the severity,
-//! the diagnostic code (e.g. `E-STORAGE-02`) under its label, and a prompt to
+//! the diagnostic code (e.g. `E-STO-01`) under its label, and a prompt to
 //! open the Soul Audio Player companion app for the full report. The tone is
 //! deliberately calm — this tells the user what to do, it does not alarm.
 //!
@@ -22,7 +22,7 @@ use crate::i18n::{self, Msg};
 /// caller from the boot [`SystemHealth`](crate::doctor::SystemHealth).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HealthView<'a> {
-    /// The diagnostic code to display, e.g. `E-STORAGE-02`
+    /// The diagnostic code to display, e.g. `E-STO-01`
     /// (from [`crate::doctor::SystemHealth::diagnostic_code`]).
     pub code: &'a str,
     /// `true` when the boot *failed* outright, `false` when it is merely degraded —
@@ -118,7 +118,7 @@ mod tests {
         render(
             &mut d,
             &HealthView {
-                code: "E-STORAGE-02",
+                code: "E-STO-01",
                 failed,
             },
         )

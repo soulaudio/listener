@@ -6,6 +6,7 @@ use core::fmt::Write as _;
 
 use heapless::{String, Vec};
 
+use crate::diagnostics::Code;
 use crate::obs::Health;
 
 /// Max entries: 5 units + a few integration checks. Bump if slices grow past this.
@@ -64,26 +65,16 @@ impl SystemHealth {
             })
     }
 
-    /// A stable, human-reportable diagnostic code for the worst failing check —
-    /// e.g. `E-STORAGE-02` — or `None` when everything is `Ok`.
-    ///
-    /// Format `E-<TAG>-<RR>`: `TAG` names the failing component (see
-    /// [`component_tag`]), `RR` is the severity (`01` degraded, `02` failed). This
-    /// is the code a user reads off the screen and quotes to support; the full
-    /// detail lives in [`diagnostic_report`].
+    /// The [`Code`] for the worst failing check — or `None` when everything is
+    /// `Ok`. The error screen shows `code.as_str()` (e.g. `E-STO-01`) and the
+    /// companion app keys on it; the full per-component detail is in
+    /// [`diagnostic_report`]. The code comes straight from the fault's enumerated
+    /// registry entry — it is not derived from the component name.
     #[must_use]
-    pub fn diagnostic_code(&self) -> Option<DiagnosticCode> {
-        let (component, health) = self.worst_entry()?;
-        let mut s = DiagnosticCode::new();
-        // Infallible: "E-" + a <=8-char tag + "-NN" is well under 16 bytes.
-        let _ = write!(s, "E-{}-{:02}", component_tag(component), health.rank());
-        Some(s)
+    pub fn diagnostic_code(&self) -> Option<Code> {
+        self.worst_entry()?.1.code()
     }
 }
-
-/// A boot diagnostic code such as `E-STORAGE-02` (see
-/// [`SystemHealth::diagnostic_code`]). A short fixed-capacity string — no alloc.
-pub type DiagnosticCode = String<16>;
 
 /// Capacity for the SD [`diagnostic_report`]: `CAP` (12) entries at a ~64-char
 /// line each, plus a short header, fits comfortably with margin.
@@ -101,33 +92,26 @@ pub fn diagnostic_report(sys: &SystemHealth, firmware: &str) -> String<REPORT_CA
     let mut s = String::new();
     let _ = writeln!(s, "soul-audio-diagnostic v1");
     if let Some(code) = sys.diagnostic_code() {
-        let _ = writeln!(s, "code: {code}");
+        let _ = writeln!(s, "code: {}", code.as_str());
     }
     let _ = writeln!(s, "firmware: {firmware}");
     let _ = writeln!(s, "worst: {}", severity_word(sys.worst()));
     let _ = writeln!(s, "--");
     for (name, health) in sys.iter() {
-        let _ = match health {
-            Health::Ok => writeln!(s, "{name}: ok"),
-            Health::Degraded(why) => writeln!(s, "{name}: degraded ({why})"),
-            Health::Failed(why) => writeln!(s, "{name}: failed ({why})"),
+        // Each non-Ok line carries the fault's own code + title from the registry,
+        // so the companion app can parse the code and show the message.
+        let _ = match health.code() {
+            None => writeln!(s, "{name}: ok"),
+            Some(c) => writeln!(
+                s,
+                "{name}: {} {} ({})",
+                severity_word(health),
+                c.as_str(),
+                c.title(),
+            ),
         };
     }
     s
-}
-
-/// Map a doctor component name to its short diagnostic tag. An unknown name falls
-/// back to `SYSTEM`, so a newly added slice still yields a well-formed code.
-fn component_tag(component: &str) -> &'static str {
-    match component {
-        "audio" => "AUDIO",
-        "storage" => "STORAGE",
-        "controls" => "CONTROLS",
-        "power" => "POWER",
-        "display" => "DISPLAY",
-        "storage->decode" => "DECODE",
-        _ => "SYSTEM",
-    }
 }
 
 /// The lowercase severity word for a `Health`, for the report header.
@@ -187,20 +171,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn diagnostic_code_names_the_worst_failing_component() {
+    fn diagnostic_code_is_the_worst_faults_code() {
         let mut sys = SystemHealth::new();
         sys.push("audio", Health::Ok);
-        sys.push("storage", Health::Failed("card not found"));
-        sys.push("display", Health::Degraded("stale LUT"));
-        // Failed (rank 2) outranks the degraded display.
-        assert_eq!(sys.diagnostic_code().unwrap(), "E-STORAGE-02");
-    }
-
-    #[test]
-    fn diagnostic_code_uses_01_for_degraded() {
-        let mut sys = SystemHealth::new();
-        sys.push("display", Health::Degraded("stale LUT"));
-        assert_eq!(sys.diagnostic_code().unwrap(), "E-DISPLAY-01");
+        sys.push("storage", Health::fault(Code::StorageRootReadFailed));
+        sys.push("storage->decode", Health::fault(Code::DecodeEmptyRead));
+        // The failed storage check outranks the degraded decode probe.
+        assert_eq!(sys.diagnostic_code(), Some(Code::StorageRootReadFailed));
+        assert_eq!(sys.diagnostic_code().unwrap().as_str(), "E-STO-01");
     }
 
     #[test]
@@ -215,35 +193,27 @@ mod tests {
     #[test]
     fn worst_entry_breaks_ties_by_insertion_order() {
         let mut sys = SystemHealth::new();
-        sys.push("storage", Health::Failed("a"));
-        sys.push("audio", Health::Failed("b"));
+        sys.push("storage", Health::fault(Code::StorageRootReadFailed));
+        sys.push("storage->decode", Health::fault(Code::DecodeOpenFailed));
         // Both Failed — the first one wins.
-        assert_eq!(sys.worst_entry(), Some(("storage", Health::Failed("a"))));
-    }
-
-    #[test]
-    fn unknown_component_falls_back_to_system_tag() {
-        let mut sys = SystemHealth::new();
-        sys.push("storage->decode", Health::Failed("open(0) failed"));
-        assert_eq!(sys.diagnostic_code().unwrap(), "E-DECODE-02");
-
-        let mut other = SystemHealth::new();
-        other.push("mystery-slice", Health::Failed("?"));
-        assert_eq!(other.diagnostic_code().unwrap(), "E-SYSTEM-02");
+        assert_eq!(
+            sys.worst_entry(),
+            Some(("storage", Health::Failed(Code::StorageRootReadFailed)))
+        );
     }
 
     #[test]
     fn report_lists_the_code_firmware_and_every_component() {
         let mut sys = SystemHealth::new();
         sys.push("audio", Health::Ok);
-        sys.push("storage", Health::Failed("card not found"));
+        sys.push("storage", Health::fault(Code::StorageRootReadFailed));
         let report = diagnostic_report(&sys, "0.1.0");
 
-        assert!(report.contains("code: E-STORAGE-02"), "report = {report}");
+        assert!(report.contains("code: E-STO-01"), "report = {report}");
         assert!(report.contains("firmware: 0.1.0"));
         assert!(report.contains("worst: failed"));
         assert!(report.contains("audio: ok"));
-        assert!(report.contains("storage: failed (card not found)"));
+        assert!(report.contains("storage: failed E-STO-01 (SD root directory unreadable)"));
     }
 
     struct MockSink {
@@ -274,11 +244,11 @@ mod tests {
     #[test]
     fn persist_writes_the_report_on_a_failed_boot() {
         let mut sys = SystemHealth::new();
-        sys.push("storage", Health::Failed("card not found"));
+        sys.push("storage", Health::fault(Code::StorageRootReadFailed));
         let mut sink = MockSink::new();
         assert_eq!(persist_diagnostic(&sys, "0.1.0", &mut sink), Ok(true));
         let written = sink.written.expect("a report was written");
-        assert!(written.contains("code: E-STORAGE-02"), "report = {written}");
+        assert!(written.contains("code: E-STO-01"), "report = {written}");
     }
 
     #[test]
@@ -293,7 +263,7 @@ mod tests {
     #[test]
     fn persist_propagates_a_sink_error() {
         let mut sys = SystemHealth::new();
-        sys.push("storage", Health::Failed("x"));
+        sys.push("storage", Health::fault(Code::DecodeOpenFailed));
         let mut sink = MockSink {
             written: None,
             fail: true,

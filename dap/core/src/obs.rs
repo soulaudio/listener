@@ -7,15 +7,18 @@
 //! pass-through: callers write a defmt format literal and prefix the component by
 //! convention, e.g. `obs::info!("[storage] card ok, {=u32} files", n)`.
 
-/// One component's health. `no_std`, no alloc: detail is a `&'static str`.
+use crate::diagnostics::{Code, Severity};
+
+/// One component's health. `no_std`, no alloc: a non-`Ok` variant carries the
+/// [`Code`] identifying the fault (see [`crate::diagnostics`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Health {
     /// Fully functional.
     Ok,
-    /// Works, but not fully (e.g. a stale display LUT). The `&'static str` names why.
-    Degraded(&'static str),
-    /// Broken (e.g. card not found). The `&'static str` names why.
-    Failed(&'static str),
+    /// Works, but not fully — the [`Code`] identifies the fault.
+    Degraded(Code),
+    /// Broken — the [`Code`] identifies the fault.
+    Failed(Code),
 }
 
 impl Health {
@@ -37,6 +40,27 @@ impl Health {
             other
         } else {
             self
+        }
+    }
+
+    /// Build the non-`Ok` health for `code`, picking `Degraded`/`Failed` from the
+    /// code's own [`Severity`]. This is how fault sites should report, so a code's
+    /// declared severity is the single source of truth and a fault can't be filed
+    /// under the wrong rank.
+    #[must_use]
+    pub fn fault(code: Code) -> Self {
+        match code.severity() {
+            Severity::Degraded => Health::Degraded(code),
+            Severity::Failed => Health::Failed(code),
+        }
+    }
+
+    /// The diagnostic [`Code`] for a non-`Ok` health, or `None` when `Ok`.
+    #[must_use]
+    pub fn code(self) -> Option<Code> {
+        match self {
+            Health::Ok => None,
+            Health::Degraded(c) | Health::Failed(c) => Some(c),
         }
     }
 }
@@ -83,21 +107,31 @@ mod tests {
 
     #[test]
     fn worse_picks_the_higher_rank() {
+        let deg = Health::Degraded(Code::DecodeEmptyRead);
+        let fail = Health::Failed(Code::DecodeOpenFailed);
         assert_eq!(Health::Ok.worse(Health::Ok), Health::Ok);
-        assert_eq!(
-            Health::Ok.worse(Health::Degraded("x")),
-            Health::Degraded("x")
-        );
-        assert_eq!(
-            Health::Degraded("x").worse(Health::Failed("y")),
-            Health::Failed("y")
-        );
-        assert_eq!(
-            Health::Failed("y").worse(Health::Degraded("x")),
-            Health::Failed("y")
-        );
+        assert_eq!(Health::Ok.worse(deg), deg);
+        assert_eq!(deg.worse(fail), fail);
+        assert_eq!(fail.worse(deg), fail);
         assert!(Health::Ok.is_ok());
-        assert!(!Health::Failed("y").is_ok());
+        assert!(!fail.is_ok());
+    }
+
+    #[test]
+    fn fault_derives_the_variant_from_the_codes_severity() {
+        assert_eq!(
+            Health::fault(Code::DecodeOpenFailed),
+            Health::Failed(Code::DecodeOpenFailed),
+        );
+        assert_eq!(
+            Health::fault(Code::DecodeEmptyRead),
+            Health::Degraded(Code::DecodeEmptyRead),
+        );
+        assert_eq!(Health::Ok.code(), None);
+        assert_eq!(
+            Health::fault(Code::DecodeOpenFailed).code(),
+            Some(Code::DecodeOpenFailed),
+        );
     }
 
     #[test]

@@ -11,6 +11,7 @@
 
 pub mod app;
 pub mod audio;
+pub mod diagnostics;
 pub mod display;
 pub mod doctor;
 pub mod firmware;
