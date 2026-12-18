@@ -13,7 +13,7 @@
 //! pipeline lands.)
 
 use eink_ui::{
-    col, row, Align, Cover, Dot, Flex, List, Role, Space, Spacer, Text, TextScale, Theme, Widget,
+    col, row, Align, Cover, Dot, Flex, Flexible, List, Role, Space, Text, TextScale, Theme, Widget,
 };
 use embedded_graphics::prelude::*;
 use heapless::Vec;
@@ -43,10 +43,10 @@ pub struct BrowseView<'a, L: Library> {
     pub scroll: usize,
 }
 
-/// A list row: a cover thumbnail, a two-line name/detail block, a spacer, and a
-/// trailing selection [`Dot`] (filled for the selected row), matching the
-/// reference.
-type RowWidget<'a> = Flex<(Cover, Flex<(Text<'a>, Text<'a>)>, Spacer, Dot)>;
+/// A list row: a cover thumbnail, a flexible two-line name/detail block (which
+/// fills the width between the cover and the dot, so long names truncate rather
+/// than clip), and a trailing selection [`Dot`] (filled for the selected row).
+type RowWidget<'a> = Flex<(Cover, Flexible<Flex<(Text<'a>, Text<'a>)>>, Dot)>;
 
 /// Draw `view` onto `d`: the content header over the virtualized item window.
 ///
@@ -74,15 +74,16 @@ where
         let name = if selected { name.italic() } else { name };
         let item = row((
             Cover::new(THUMB_PX),
-            col((
-                name,
-                Text::new(r.detail.unwrap_or(""))
-                    .scale(TextScale::Caption)
-                    .role(Role::Muted)
-                    .italic(),
-            ))
-            .gap(Space::Xs),
-            Spacer::new(),
+            Flexible::new(
+                col((
+                    name,
+                    Text::new(r.detail.unwrap_or(""))
+                        .scale(TextScale::Caption)
+                        .role(Role::Muted)
+                        .italic(),
+                ))
+                .gap(Space::Xs),
+            ),
             Dot::new(selected),
         ))
         .gap(Space::Sm)

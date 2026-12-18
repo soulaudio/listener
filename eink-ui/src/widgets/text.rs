@@ -143,35 +143,6 @@ where
     }
 }
 
-/// Dispatch `content` to the Helvetica face for `scale` and draw it into
-/// `target` at `pos`. Generic over the target so the same path serves both the
-/// panel and the [`Shear`] faux-italic wrapper.
-fn draw_scaled<T>(
-    scale: TextScale,
-    content: &str,
-    pos: Point,
-    color: Gray4,
-    target: &mut T,
-) -> Result<(), DrawError<T::Error>>
-where
-    T: DrawTarget<Color = Gray4>,
-{
-    match scale {
-        TextScale::Caption => {
-            render_line::<fonts::u8g2_font_helvR10_tf, T>(content, pos, color, target)
-        }
-        TextScale::Body => {
-            render_line::<fonts::u8g2_font_helvR12_tf, T>(content, pos, color, target)
-        }
-        TextScale::Title => {
-            render_line::<fonts::u8g2_font_helvB14_tf, T>(content, pos, color, target)
-        }
-        TextScale::Display => {
-            render_line::<fonts::u8g2_font_helvB18_tf, T>(content, pos, color, target)
-        }
-    }
-}
-
 /// Word-wrap `content` into `rect` (left-aligned) in face `F`, up to `max_lines`
 /// lines. Breaks on ASCII spaces; a word wider than the line overflows rather
 /// than splitting mid-word; lines past `max_lines` are dropped.
@@ -263,6 +234,71 @@ where
     }
 }
 
+/// Draw `content` in face `F` at `rect`'s top-left, truncating with an ellipsis
+/// if it is wider than `rect`. Renders the longest char-aligned prefix that
+/// leaves room for `"..."`, then the ellipsis.
+fn draw_fitted<F, T>(
+    content: &str,
+    rect: Rectangle,
+    color: Gray4,
+    target: &mut T,
+) -> Result<(), DrawError<T::Error>>
+where
+    F: Font,
+    T: DrawTarget<Color = Gray4>,
+{
+    let pos = rect.top_left;
+    let max_w = rect.size.width;
+    if advance_width::<F>(content) <= max_w {
+        return render_line::<F, T>(content, pos, color, target);
+    }
+    const ELL: &str = "...";
+    let ell_w = advance_width::<F>(ELL);
+    let avail = max_w.saturating_sub(ell_w);
+    // Largest prefix (whole chars) whose advance still fits in `avail`.
+    let mut end = 0usize;
+    for (i, ch) in content.char_indices() {
+        let next = i + ch.len_utf8();
+        if advance_width::<F>(&content[..next]) <= avail {
+            end = next;
+        } else {
+            break;
+        }
+    }
+    render_line::<F, T>(&content[..end], pos, color, target)?;
+    let ell_x = pos
+        .x
+        .saturating_add(i32::try_from(advance_width::<F>(&content[..end])).unwrap_or(0));
+    render_line::<F, T>(ELL, Point::new(ell_x, pos.y), color, target)
+}
+
+/// Dispatch a truncating single-line draw to the Helvetica face for `scale`.
+fn fitted_scaled<T>(
+    scale: TextScale,
+    content: &str,
+    rect: Rectangle,
+    color: Gray4,
+    target: &mut T,
+) -> Result<(), DrawError<T::Error>>
+where
+    T: DrawTarget<Color = Gray4>,
+{
+    match scale {
+        TextScale::Caption => {
+            draw_fitted::<fonts::u8g2_font_helvR10_tf, T>(content, rect, color, target)
+        }
+        TextScale::Body => {
+            draw_fitted::<fonts::u8g2_font_helvR12_tf, T>(content, rect, color, target)
+        }
+        TextScale::Title => {
+            draw_fitted::<fonts::u8g2_font_helvB14_tf, T>(content, rect, color, target)
+        }
+        TextScale::Display => {
+            draw_fitted::<fonts::u8g2_font_helvB18_tf, T>(content, rect, color, target)
+        }
+    }
+}
+
 /// A [`DrawTarget`] wrapper that slants everything drawn through it to the right
 /// (faux-italic): a pixel `dy` pixels above `pivot_y` is shifted right by
 /// `dy / SLANT_DEN`. Overriding only `draw_iter` is enough — the default
@@ -325,7 +361,6 @@ impl<'a> Widget for Text<'a> {
         theme: &Theme,
     ) -> Result<(), DrawError<D::Error>> {
         let color = theme.color(self.role);
-        let pos = rect.top_left;
         if self.wrap_lines > 0 {
             return wrap_scaled(
                 self.scale,
@@ -343,9 +378,9 @@ impl<'a> Widget for Text<'a> {
                 inner: target,
                 pivot_y,
             };
-            draw_scaled(self.scale, self.content, pos, color, &mut shear)
+            fitted_scaled(self.scale, self.content, rect, color, &mut shear)
         } else {
-            draw_scaled(self.scale, self.content, pos, color, target)
+            fitted_scaled(self.scale, self.content, rect, color, target)
         }
     }
 }
