@@ -4,8 +4,10 @@
 //! Each page is the [content header](super::header::content_header) (the axis
 //! title + the Grid/Sort/Search/Shuffle action icons) over a selectable,
 //! **virtualized** list: the screen reads only the rows in the visible window
-//! from a [`Library`], via `library.row(axis, scroll + i)`, so a huge library
-//! never materializes in RAM. Each row is two lines — a bold `name` over a muted
+//! from a [`Library`], via `library.row_into(axis, scroll + i, &mut scratch)`, so
+//! a huge library never materializes in RAM (and a lazy SD reader, which can't
+//! hand back borrowed rows, resolves into the caller's scratch). Each row is two
+//! lines — a bold `name` over a muted
 //! `detail` (artist/year, "N songs", …), matching the reference.
 //!
 //! `no_std`/no-alloc: the visible row widgets live in a fixed-capacity stack
@@ -20,7 +22,7 @@ use heapless::Vec;
 
 use crate::display::{DisplayError, Gray4};
 use crate::i18n;
-use crate::library::{Axis, Library};
+use crate::library::{Axis, Library, RowScratch};
 
 /// Rows materialized at once (the visible window). A 280×480 panel fits ~8
 /// thumbnail rows under the header; the rest are reached by scrolling `scroll`.
@@ -63,14 +65,27 @@ where
 {
     d.clear(Gray4::WHITE).map_err(|_| DisplayError::Bus)?;
 
-    // Materialize only the visible window [scroll, scroll + WINDOW). Each row
-    // carries its own selection dot, so the list needs no highlight bar.
-    let mut rows: Vec<RowWidget, WINDOW> = Vec::new();
-    for i in 0..WINDOW {
-        let idx = view.scroll + i;
-        let Some(r) = view.library.row(view.axis, idx) else {
+    // Resolve the visible window [scroll, scroll + WINDOW) into caller-owned
+    // scratches FIRST — the `&mut` borrows are sequential and each ends before the
+    // next — so a lazy SD reader (whose rows can't be borrowed from the library)
+    // works exactly like the fixture. The row widgets below then borrow the
+    // now-immutable scratches, and all `count` of them stay valid at once (the
+    // list draws them together).
+    let mut scratches: [RowScratch; WINDOW] = [RowScratch::new(); WINDOW];
+    let mut count = 0;
+    for (i, scratch) in scratches.iter_mut().enumerate() {
+        if view.library.row_into(view.axis, view.scroll + i, scratch) {
+            count += 1;
+        } else {
             break;
-        };
+        }
+    }
+
+    // Each row carries its own selection dot, so the list needs no highlight bar.
+    let mut rows: Vec<RowWidget, WINDOW> = Vec::new();
+    for (i, scratch) in scratches.iter().enumerate().take(count) {
+        let idx = view.scroll + i;
+        let r = scratch.as_row();
         let selected = idx == view.selected;
         // The selected row's name is bold-italic; artists are italic throughout.
         let name = Text::new(r.name).scale(TextScale::Title);

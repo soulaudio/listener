@@ -57,92 +57,7 @@ use soul_audio_catalog::{BrowseAxis, Catalog};
 use soul_audio_core::SeekSource;
 use soul_audio_repository::{CachedSource, IndexReader, Repository};
 
-use crate::library::{Axis, Library, Row};
-
-/// Capacity of a [`RowScratch`] name buffer — the primary list label (album /
-/// song / artist / playlist / genre name). Generous for real titles, including
-/// multi-byte (CJK) names; a longer string is reported as empty rather than
-/// truncated mid-codepoint (lists elide visually anyway).
-pub const ROW_NAME_CAP: usize = 256;
-/// Capacity of a [`RowScratch`] detail buffer — the muted secondary line
-/// (album-artist, song artist, or "N songs").
-pub const ROW_DETAIL_CAP: usize = 128;
-
-/// A single resolved list row, owned by the **caller** — fixed buffers, no heap.
-///
-/// This is the no-alloc stand-in for the borrowed [`Row`]: resolution writes the
-/// name (and, where an axis has one, the detail) into these arrays, and the
-/// accessors hand back `&str` borrowing *this* value — which the caller controls
-/// the lifetime of. See the module docs for why the library cannot own the
-/// scratch itself.
-pub struct RowScratch {
-    name: [u8; ROW_NAME_CAP],
-    name_len: usize,
-    detail: [u8; ROW_DETAIL_CAP],
-    detail_len: usize,
-    has_detail: bool,
-}
-
-impl RowScratch {
-    /// An empty scratch (no row resolved yet).
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            name: [0; ROW_NAME_CAP],
-            name_len: 0,
-            detail: [0; ROW_DETAIL_CAP],
-            detail_len: 0,
-            has_detail: false,
-        }
-    }
-
-    /// The resolved primary label (empty before a successful resolve, or if the
-    /// stored name overflowed [`ROW_NAME_CAP`]).
-    #[must_use]
-    pub fn name(&self) -> &str {
-        core::str::from_utf8(&self.name[..self.name_len]).unwrap_or("")
-    }
-
-    /// The resolved secondary label, or `None` for an axis without one
-    /// (artists, genres).
-    #[must_use]
-    pub fn detail(&self) -> Option<&str> {
-        self.has_detail
-            .then(|| core::str::from_utf8(&self.detail[..self.detail_len]).unwrap_or(""))
-    }
-
-    /// Borrow this scratch as a [`Row`] (the shape the UI widgets consume).
-    #[must_use]
-    pub fn as_row(&self) -> Row<'_> {
-        Row {
-            name: self.name(),
-            detail: self.detail(),
-        }
-    }
-
-    fn reset(&mut self) {
-        self.name_len = 0;
-        self.detail_len = 0;
-        self.has_detail = false;
-    }
-
-    /// Mark the detail present from a just-written name of `len` bytes (already
-    /// in `self.detail`). An empty name (len 0) or a read error leaves the
-    /// detail absent, matching how the fixture omits a detail line it would draw
-    /// blank.
-    fn set_detail(&mut self, len: usize) {
-        if len > 0 {
-            self.detail_len = len;
-            self.has_detail = true;
-        }
-    }
-}
-
-impl Default for RowScratch {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+use crate::library::{Axis, Library, Row, RowScratch};
 
 /// The DAP's view onto the card-baked index: a [`Repository`] over the card's
 /// [`IndexReader`], itself block-cached by an `N`-frame [`CachedSource`]. The
@@ -243,13 +158,8 @@ impl<S: SeekSource, const N: usize> SdLibrary<S, N> {
                 let Ok(rec) = self.repo.albums().by_id(idx) else {
                     return false;
                 };
-                out.name_len = cat.resolve_str(rec.title, &mut out.name).unwrap_or(0);
-                // The `&mut out.detail` borrow ends with this statement, so the
-                // flag fields below are free to be set (no overlapping borrow).
-                let detail = cat
-                    .artist_name(rec.album_artist, &mut out.detail)
-                    .unwrap_or(0);
-                out.set_detail(detail);
+                out.fill_name(|buf| cat.resolve_str(rec.title, buf).unwrap_or(0));
+                out.fill_detail(|buf| cat.artist_name(rec.album_artist, buf).unwrap_or(0));
             }
             Axis::Songs => {
                 let Ok(tid) = cat.order(BrowseAxis::Title, idx) else {
@@ -258,20 +168,18 @@ impl<S: SeekSource, const N: usize> SdLibrary<S, N> {
                 let Ok(rec) = self.repo.tracks().by_id(tid) else {
                     return false;
                 };
-                out.name_len = cat.resolve_str(rec.title, &mut out.name).unwrap_or(0);
-                let detail = cat.artist_name(rec.artist, &mut out.detail).unwrap_or(0);
-                out.set_detail(detail);
+                out.fill_name(|buf| cat.resolve_str(rec.title, buf).unwrap_or(0));
+                out.fill_detail(|buf| cat.artist_name(rec.artist, buf).unwrap_or(0));
             }
             Axis::Artists => {
-                out.name_len = self.repo.artists().name(idx, &mut out.name).unwrap_or(0);
+                out.fill_name(|buf| self.repo.artists().name(idx, buf).unwrap_or(0));
             }
             Axis::Genres => {
-                out.name_len = cat.genre_name(idx, &mut out.name).unwrap_or(0);
+                out.fill_name(|buf| cat.genre_name(idx, buf).unwrap_or(0));
             }
             Axis::Playlists => {
-                out.name_len = cat.playlist_name(idx, &mut out.name).unwrap_or(0);
-                out.detail_len = fmt_song_count(cat.playlist_len(idx), &mut out.detail);
-                out.has_detail = true;
+                out.fill_name(|buf| cat.playlist_name(idx, buf).unwrap_or(0));
+                out.fill_detail(|buf| fmt_song_count(cat.playlist_len(idx), buf));
             }
         }
         true
@@ -328,9 +236,15 @@ impl<S: SeekSource, const N: usize> Library for SdLibrary<S, N> {
     fn row(&self, _axis: Axis, _index: usize) -> Option<Row<'_>> {
         // A lazy, no-alloc SD reader cannot hand back a `&'self str` borrow of a
         // freshly-decoded row (see the module docs: E0515 / unstable cell_leak).
-        // Screens must resolve into a caller-owned `RowScratch` via
-        // `SdLibrary::resolve` / `SdLibrary::row_with` instead.
+        // Screens resolve into a caller-owned `RowScratch` via `Library::row_into`
+        // (which forwards to `SdLibrary::resolve`) / `SdLibrary::row_with` instead.
         None
+    }
+
+    fn row_into(&self, axis: Axis, index: usize, out: &mut RowScratch) -> bool {
+        // The device's real read path: resolve straight into the caller's buffer,
+        // so no borrow of `self` escapes. Screens call this, not `row`.
+        self.resolve(axis, index, out)
     }
 
     fn cover(&self, _axis: Axis, _index: usize, _px: u32) -> Option<&[u8]> {

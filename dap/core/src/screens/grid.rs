@@ -20,7 +20,7 @@ use embedded_graphics::primitives::Rectangle;
 
 use crate::display::{DisplayError, Gray4};
 use crate::i18n;
-use crate::library::{Axis, Library};
+use crate::library::{Axis, Library, RowScratch};
 
 /// Maximum cells considered per frame (the loop also stops at the panel edge).
 pub const WINDOW: usize = 8;
@@ -86,11 +86,16 @@ where
     let grid_top = pad + header_h + theme.space(Space::Md);
     let filled = matches!(view.axis, Axis::Genres);
 
+    // One reusable scratch: the grid draws each cell immediately then drops it, so
+    // a resolved row need only outlive its own cell draw (no window to keep alive,
+    // unlike `browse`). This also lets a lazy SD reader resolve straight into it.
+    let mut scratch = RowScratch::new();
     for i in 0..WINDOW {
         let idx = view.scroll + i;
-        let Some(r) = view.library.row(view.axis, idx) else {
+        if !view.library.row_into(view.axis, idx, &mut scratch) {
             break;
-        };
+        }
+        let r = scratch.as_row();
         let i_u = u32::try_from(i).unwrap_or(0);
         let col = i_u % COLS;
         let rown = i_u / COLS;
