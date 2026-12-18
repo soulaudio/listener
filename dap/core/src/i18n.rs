@@ -67,6 +67,18 @@ pub enum Msg {
     NowPlaying,
     /// "Settings" (footer gear).
     Settings,
+    /// Settings row: "Bluetooth".
+    SettingsBluetooth,
+    /// Settings row: "Dark mode".
+    SettingsDarkMode,
+    /// Settings row: "Play through folders".
+    SettingsPlayThroughFolders,
+    /// Settings row: "Turn off after".
+    SettingsTurnOffAfter,
+    /// Settings row: "Backlight".
+    SettingsBacklight,
+    /// Settings row: "No redirects when selecting".
+    SettingsNoRedirects,
 
     // --- Now-playing / status ---
     /// Shown in the now-playing strip when nothing is loaded.
@@ -102,6 +114,12 @@ pub const ALL_MESSAGES: &[Msg] = &[
     Msg::Songs,
     Msg::NowPlaying,
     Msg::Settings,
+    Msg::SettingsBluetooth,
+    Msg::SettingsDarkMode,
+    Msg::SettingsPlayThroughFolders,
+    Msg::SettingsTurnOffAfter,
+    Msg::SettingsBacklight,
+    Msg::SettingsNoRedirects,
     Msg::NothingPlaying,
     Msg::BrandWordmark,
     Msg::HealthNeedsAttention,
@@ -129,6 +147,12 @@ pub const fn text(lang: Lang, m: Msg) -> &'static str {
         (Lang::En, Msg::Songs) => "Songs",
         (Lang::En, Msg::NowPlaying) => "Now Playing",
         (Lang::En, Msg::Settings) => "Settings",
+        (Lang::En, Msg::SettingsBluetooth) => "Bluetooth",
+        (Lang::En, Msg::SettingsDarkMode) => "Dark mode",
+        (Lang::En, Msg::SettingsPlayThroughFolders) => "Play through folders",
+        (Lang::En, Msg::SettingsTurnOffAfter) => "Turn off after",
+        (Lang::En, Msg::SettingsBacklight) => "Backlight",
+        (Lang::En, Msg::SettingsNoRedirects) => "No redirects when selecting",
         (Lang::En, Msg::NothingPlaying) => "Nothing playing",
         // Brand name — intentionally identical across languages (see `BrandWordmark`).
         (Lang::En, Msg::BrandWordmark) => "SOUL AUDIO",

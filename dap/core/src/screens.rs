@@ -12,6 +12,7 @@ pub mod home;
 pub mod loading;
 pub mod menu;
 pub mod now_playing;
+pub mod settings;
 
 /// The Soul Audio mark as a baked `Gray4` bitmap — `@generated` by
 /// `cargo xtask gen-logo`, consumed by [`loading`].

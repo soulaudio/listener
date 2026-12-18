@@ -19,6 +19,7 @@ mod progress;
 mod spacer;
 mod stack;
 mod text;
+mod toggle;
 
 pub use avatar::Avatar;
 pub use battery::Battery;
@@ -35,3 +36,4 @@ pub use progress::ProgressBar;
 pub use spacer::Spacer;
 pub use stack::Stack;
 pub use text::Text;
+pub use toggle::Toggle;

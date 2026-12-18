@@ -23,6 +23,7 @@ use dap_core::screens::health::{self, HealthView};
 use dap_core::screens::home::{self, HomeView};
 use dap_core::screens::loading;
 use dap_core::screens::now_playing::{self, NowPlayingView};
+use dap_core::screens::settings;
 
 /// Real Waveshare 3.7" panel geometry (matches `board-h7a3`'s `display::{W,H}`).
 const W: u32 = 280;
@@ -95,12 +96,13 @@ enum Shot {
     Playlists,
     Genres,
     NowPlaying,
+    Settings,
     HealthFailed,
     HealthDegraded,
 }
 
 impl Shot {
-    const ALL: [Shot; 10] = [
+    const ALL: [Shot; 11] = [
         Shot::Loading,
         Shot::Home,
         Shot::Albums,
@@ -109,6 +111,7 @@ impl Shot {
         Shot::Playlists,
         Shot::Genres,
         Shot::NowPlaying,
+        Shot::Settings,
         Shot::HealthFailed,
         Shot::HealthDegraded,
     ];
@@ -123,6 +126,7 @@ impl Shot {
             Shot::Playlists => "Playlists",
             Shot::Genres => "Genres",
             Shot::NowPlaying => "Now Playing",
+            Shot::Settings => "Settings",
             Shot::HealthFailed => "Healthcheck — failed",
             Shot::HealthDegraded => "Healthcheck — degraded",
         }
@@ -139,6 +143,7 @@ impl Shot {
             Shot::Playlists => "playlists",
             Shot::Genres => "genres",
             Shot::NowPlaying => "now_playing",
+            Shot::Settings => "settings",
             Shot::HealthFailed => "health_failed",
             Shot::HealthDegraded => "health_degraded",
         }
@@ -231,6 +236,9 @@ impl Shot {
                     total_s: 335,
                 };
                 now_playing::render(&mut d, &view).expect("now_playing render");
+            }
+            Shot::Settings => {
+                settings::render(&mut d).expect("settings render");
             }
             Shot::HealthFailed => {
                 let view = HealthView {

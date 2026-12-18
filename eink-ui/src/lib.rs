@@ -46,5 +46,5 @@ pub use theme::{Role, Space, TextScale, Theme};
 pub use widget::{Constraints, DrawError, Size, Widget};
 pub use widgets::{
     col, row, Avatar, Battery, Button, Container, Cover, Dot, Flex, Flexible, Glyph, Icon, Image,
-    List, ProgressBar, Spacer, Stack, Text,
+    List, ProgressBar, Spacer, Stack, Text, Toggle,
 };
