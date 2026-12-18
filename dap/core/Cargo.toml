@@ -58,3 +58,8 @@ embedded-graphics = "0.8.1"
 # `build` feature pulls std/artbake and is NEVER part of the thumbv7em build
 # (dev-dependencies are not compiled for `cargo build`).
 soul-audio-index = { workspace = true, features = ["build"] }
+# Host-only: the `sd_library` block-cache measurement test wraps the fixture bytes
+# in a read-counting `SeekSource` (impl'd over the same `embedded-io` 0.6 traits
+# soul-audio-core's `SeekSource` ladder is built on) to prove `CachedSource<_, N>`
+# eliminates repeated SD fetches. Test-only; never in the thumbv7em build.
+embedded-io = "0.6"

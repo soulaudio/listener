@@ -467,4 +467,135 @@ mod tests {
             assert_eq!(lib.count(axis), 0, "truncated {axis:?}");
         }
     }
+
+    /// A [`SeekSource`] that counts physical `read` calls — the probe for how many
+    /// SD sector fetches a block cache eliminates. Owns its bytes (no borrow
+    /// lifetime); the shared counter is read back after the run.
+    struct CountingSource {
+        data: Vec<u8>,
+        pos: u64,
+        reads: std::rc::Rc<std::cell::Cell<usize>>,
+    }
+    impl embedded_io::ErrorType for CountingSource {
+        type Error = core::convert::Infallible;
+    }
+    impl embedded_io::Read for CountingSource {
+        fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
+            self.reads.set(self.reads.get() + 1);
+            let start = (self.pos as usize).min(self.data.len());
+            let n = (self.data.len() - start).min(buf.len());
+            buf[..n].copy_from_slice(&self.data[start..start + n]);
+            self.pos += n as u64;
+            Ok(n)
+        }
+    }
+    impl embedded_io::Seek for CountingSource {
+        fn seek(&mut self, pos: embedded_io::SeekFrom) -> Result<u64, Self::Error> {
+            let len = self.data.len() as i64;
+            let p = match pos {
+                embedded_io::SeekFrom::Start(n) => n as i64,
+                embedded_io::SeekFrom::End(d) => len + d,
+                embedded_io::SeekFrom::Current(d) => self.pos as i64 + d,
+            };
+            self.pos = p.clamp(0, len) as u64;
+            Ok(self.pos)
+        }
+    }
+
+    /// Bake a larger catalog for the scroll/cache measurement: `n` albums, each by
+    /// its own artist with a single track, in sequential id order.
+    fn scroll_catalog_bytes(n: u32) -> Vec<u8> {
+        let mut artists = Vec::new();
+        let mut folders = vec![FolderInput {
+            path: String::new(),
+            parent: NO_FOLDER,
+        }];
+        let mut albums = Vec::new();
+        let mut tracks = Vec::new();
+        for i in 0..n {
+            artists.push(format!("Artist {i:04}"));
+            folders.push(FolderInput {
+                path: format!("Album {i:04}"),
+                parent: 0,
+            });
+            albums.push(AlbumMeta {
+                title: format!("Album {i:04}"),
+                album_artist: i,
+                original_date: PackedDate::from_year(2010),
+                folder: i + 1,
+                disc_count: 1,
+                ..Default::default()
+            });
+            tracks.push(TrackInput {
+                title: format!("Track {i:04}"),
+                artist: i,
+                album: i,
+                genre: 0,
+                folder: i + 1,
+                track_no: 1,
+                disc_no: 1,
+                duration_ms: 200_000,
+                sample_rate: 44_100,
+                bits_per_sample: 16,
+                channels: 2,
+                file_name: format!("{i:04}.flac"),
+                ..Default::default()
+            });
+        }
+        let input = CatalogInput {
+            artists,
+            genres: vec!["Electronic".into()],
+            folders,
+            albums,
+            tracks,
+            ..Default::default()
+        };
+        write_index(&input).expect("bake scroll fixture")
+    }
+
+    /// Physical `read` calls to resolve the 8-row Albums window `renders` times over
+    /// a block cache of `N` frames. (`N = 0` is the passthrough — every field access
+    /// re-fetches a sector, which is the board's old behaviour.)
+    fn reads_for_repeated_window<const N: usize>(bytes: &[u8], renders: usize) -> usize {
+        let reads = std::rc::Rc::new(std::cell::Cell::new(0));
+        let src = CountingSource {
+            data: bytes.to_vec(),
+            pos: 0,
+            reads: reads.clone(),
+        };
+        let lib = SdLibrary::<CountingSource, N>::new(src);
+        let mut scratch = RowScratch::new();
+        for _ in 0..renders {
+            for i in 0..8 {
+                lib.resolve(Axis::Albums, i, &mut scratch);
+            }
+        }
+        reads.get()
+    }
+
+    #[test]
+    fn block_cache_eliminates_repeated_window_reads() {
+        // 80 albums: the hot rows span only a couple of 4 KiB blocks, so a small
+        // cache holds the whole visible window resident across renders.
+        let bytes = scroll_catalog_bytes(80);
+        const RENDERS: usize = 20;
+
+        // Measured once (dev run): N=0 did 650 physical reads over 20 renders of the
+        // 8-row window; N=8 did 3 (the window's blocks fetched once, then all resident).
+        let passthrough = reads_for_repeated_window::<0>(&bytes, RENDERS);
+        let cached = reads_for_repeated_window::<8>(&bytes, RENDERS);
+
+        // N=0 re-fetches the whole window on every render (the board's old config);
+        // N=8 fetches each needed block once and serves every later render from RAM.
+        assert!(
+            cached * 8 < passthrough,
+            "block cache must cut repeated-window reads by >8x: N=0 did {passthrough} \
+             physical reads over {RENDERS} renders, N=8 did {cached}"
+        );
+        // Sanity: the passthrough really does re-read every render (no accidental reuse).
+        assert!(
+            passthrough >= RENDERS * 8,
+            "passthrough should re-fetch the window every render, got {passthrough}"
+        );
+    }
 }

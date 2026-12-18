@@ -112,12 +112,25 @@ static VOLUME_MGR: StaticCell<DevVolumeMgr> = StaticCell::new();
 static TRACK_NAME: StaticCell<[u8; 12]> = StaticCell::new();
 static TRACK_NAMES: StaticCell<[&'static str; 1]> = StaticCell::new();
 
+/// Number of 4 KiB `CachedSource` blocks the device library caches (32 KiB static,
+/// inside `LIBRARY_CELL`). The `SdSource`'s own 512 B sector buffer is NOT enough:
+/// every `IndexReader` field access seeks before reading, and `SdSource`
+/// invalidates its buffer on every seek — so at `N = 0` each `resolve` re-fetches a
+/// sector over SPI, and an unchanged browse window is re-read in full on every
+/// render. `N = 8` holds the browse working set resident, collapsing a repeated
+/// 8-row window from ~650 physical reads / 20 renders to ~3 (measured by dap-core's
+/// `block_cache_eliminates_repeated_window_reads`).
+const LIBRARY_CACHE_BLOCKS: usize = 8;
+
 /// The device music library, read from the card-baked `.soulidx` catalog over an
-/// [`storage_fat32::SdSource`] on its index file. `N = 0`: the `SdSource` already
-/// buffers a FAT sector, so the repository-level block cache would add nothing.
-/// Lives in a `StaticCell` because it outlives the main loop and is borrowed into
-/// `firmware::step` every tick (an un-baked card falls back to a fixture instead).
-type DapLibrary = dap_core::sd_library::SdLibrary<storage_fat32::SdSource<DevSdCard, FixedTime>, 0>;
+/// [`storage_fat32::SdSource`] on its index file, block-cached by
+/// [`LIBRARY_CACHE_BLOCKS`]. Lives in a `StaticCell` because it outlives the main
+/// loop and is borrowed into `firmware::step` every tick (an un-baked card falls
+/// back to a fixture instead).
+type DapLibrary = dap_core::sd_library::SdLibrary<
+    storage_fat32::SdSource<DevSdCard, FixedTime>,
+    LIBRARY_CACHE_BLOCKS,
+>;
 static LIBRARY_CELL: StaticCell<DapLibrary> = StaticCell::new();
 
 /// The SPI clock the card is actually running at after `mount_sd` (the run clock if the
