@@ -192,10 +192,9 @@ fn main() {
             let png = out.with_file_name(format!("{}_{code}.png", shot.slug()));
             let _ = fb.to_gray_image().save(&png);
             cards.push_str(&format!(
-                "<figure class=\"card\">\
-                   <div class=\"panel\"><img alt=\"{title} ({label})\" src=\"{uri}\"></div>\
-                   <figcaption><span class=\"name\">{title}</span>\
-                     <span class=\"lang\">{code}</span></figcaption>\
+                "<figure>\
+                   <img alt=\"{title} ({label})\" src=\"{uri}\">\
+                   <figcaption>{title} <span class=\"lang\">{code}</span></figcaption>\
                  </figure>",
                 title = shot.title(),
                 label = label,
@@ -225,29 +224,25 @@ fn page(cards: &str) -> String {
     )
 }
 
-/// Page styles: responsive card grid, light/dark aware, each panel framed like the device.
+/// Page styles: a plain responsive grid — each cell is just the image with its
+/// caption underneath, no card chrome. Light/dark aware.
 const CSS: &str = "
-:root,:root[data-theme=light]{--bg:#f4f5f7;--fg:#1a1c20;--muted:#6b7280;--card:#fff;--line:#e3e6ea;--bezel:#2a2d33;}
-@media (prefers-color-scheme:dark){:root{--bg:#121316;--fg:#e8eaed;--muted:#9aa0a8;--card:#1c1e22;--line:#2c2f35;--bezel:#000;}}
-:root[data-theme=dark]{--bg:#121316;--fg:#e8eaed;--muted:#9aa0a8;--card:#1c1e22;--line:#2c2f35;--bezel:#000;}
+:root,:root[data-theme=light]{--bg:#e9ebee;--fg:#1a1c20;--muted:#6b7280;--line:#d7dade;}
+@media (prefers-color-scheme:dark){:root{--bg:#121316;--fg:#e8eaed;--muted:#9aa0a8;--line:#2c2f35;}}
+:root[data-theme=dark]{--bg:#121316;--fg:#e8eaed;--muted:#9aa0a8;--line:#2c2f35;}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 header,footer{padding:24px clamp(16px,4vw,40px)}
 header h1{margin:0 0 6px;font-size:clamp(20px,3vw,28px);letter-spacing:-.02em}
 header p{margin:0;color:var(--muted);max-width:60ch}
 footer{color:var(--muted);border-top:1px solid var(--line);margin-top:16px}
-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:var(--line);padding:1px 5px;border-radius:5px}
-.grid{display:grid;gap:clamp(16px,2.5vw,28px);padding:8px clamp(16px,4vw,40px) 8px;
-  grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
-.card{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;
-  display:flex;flex-direction:column;gap:12px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
-.panel{background:var(--bezel);border-radius:14px;padding:10px;display:flex;justify-content:center}
-.panel img{width:100%;max-width:280px;height:auto;image-rendering:pixelated;
-  border-radius:4px;background:#fff;aspect-ratio:280/480}
-figcaption{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.name{font-weight:600}
-.lang{color:var(--muted);text-transform:uppercase;font-size:.72em;letter-spacing:.06em;
-  border:1px solid var(--line);border-radius:999px;padding:2px 8px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}
+.grid{display:grid;gap:clamp(20px,3vw,34px);padding:8px clamp(16px,4vw,40px) 24px;
+  grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+figure{margin:0;display:flex;flex-direction:column;gap:8px}
+img{width:100%;max-width:280px;height:auto;image-rendering:pixelated;aspect-ratio:280/480}
+figcaption{color:var(--fg);font-size:.92em}
+figcaption .lang{color:var(--muted);text-transform:uppercase;font-size:.85em;letter-spacing:.04em}
 ";
 
 /// Minimal base64 (standard alphabet, padded) — avoids a dependency for one call site.
