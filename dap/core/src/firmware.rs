@@ -21,6 +21,7 @@ use soul_audio_core::{Progress, Sink};
 use crate::app::{App, TickOutcome};
 use crate::display::refresh::RefreshAction;
 use crate::display::{Display, DisplayError};
+use crate::library::Library;
 use crate::ports::{Controls, Power, Storage};
 
 /// How often (in the caller's `now_ms` units) [`step`] redraws the screen with
@@ -73,7 +74,7 @@ pub struct StepOutcome {
 /// ```text
 /// let mut last_render_ms: Option<u64> = None;
 /// loop {
-///     let outcome = dap_core::firmware::step(&mut app, now_ms, &mut last_render_ms);
+///     let outcome = dap_core::firmware::step(&mut app, now_ms, &mut last_render_ms, &library);
 ///     // ... log/assert on `outcome` ...
 ///     now_ms += period_ms;
 /// }
@@ -86,6 +87,7 @@ pub fn step<S, St, Pcm, Pw, C, D, const PRELOAD: usize>(
     app: &mut App<S, St, Pcm, Pw, C, D, PRELOAD>,
     now_ms: u64,
     last_render_ms: &mut Option<u64>,
+    library: &dyn Library,
 ) -> StepOutcome
 where
     S: Sink,
@@ -110,7 +112,7 @@ where
 
     let render = if notable || due {
         *last_render_ms = Some(now_ms);
-        Some(app.render(now_ms))
+        Some(app.render(now_ms, library))
     } else {
         None
     };

@@ -92,7 +92,12 @@ fn firmware_step_runs_the_boards_stub_wiring_without_panicking() {
 
         for i in 0..STEPS {
             let now_ms = i * PERIOD_MS;
-            let outcome = firmware::step(&mut app, now_ms, &mut last_render_ms);
+            let outcome = firmware::step(
+                &mut app,
+                now_ms,
+                &mut last_render_ms,
+                &dap_core::library::FixtureLibrary,
+            );
 
             if i == 0 {
                 // The very first pump attempts to open track 0, which
@@ -152,7 +157,12 @@ fn firmware_step_pumps_real_audio_and_refreshes_the_display() {
 
         for i in 0..STEPS {
             let now_ms = i * PERIOD_MS;
-            let outcome = firmware::step(&mut app, now_ms, &mut last_render_ms);
+            let outcome = firmware::step(
+                &mut app,
+                now_ms,
+                &mut last_render_ms,
+                &dap_core::library::FixtureLibrary,
+            );
             assert!(
                 outcome.tick.pump.is_ok(),
                 "pump must succeed against real fixtures at t={now_ms}"

@@ -656,11 +656,22 @@ async fn main(_spawner: Spawner) {
     let mut now_ms: u64 = 0;
     const PERIOD_MS: u64 = 20;
 
+    // The music library the UI reads. For now a built-in FixtureLibrary, so the
+    // routed Albums/Artists/… lists render real row widgets on the panel; the
+    // SD-baked `dap_core::sd_library::SdLibrary` swaps in here once the card's
+    // `.soulidx` is opened as a SeekSource (device-data wiring step).
+    let library = dap_core::library::FixtureLibrary;
+
+    // Land on the Albums list so the panel opens straight into the routed library
+    // browse view (the clearest on-device proof of the data path) rather than the
+    // empty now-playing screen.
+    app.set_screen(dap_core::nav::Screen::Albums);
+
     loop {
         // The one run-loop step this board and `dap-sim`'s
         // `tests/firmware_step.rs` both call -- see `dap_core::firmware`'s
         // module docs ("test what you ship").
-        let outcome = firmware::step(app, now_ms, &mut last_render_ms);
+        let outcome = firmware::step(app, now_ms, &mut last_render_ms, &library);
 
         if outcome.tick.play_pause_toggled {
             obs::info!("board-h7a3: play/pause toggled");

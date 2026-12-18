@@ -87,7 +87,7 @@ fn run() {
         "real audio must have reached SimSink before rendering"
     );
 
-    app.render(0)
+    app.render(0, &dap_core::library::FixtureLibrary)
         .expect("App::render must succeed against a healthy SimDisplay");
 
     let fb = app.display();

@@ -29,12 +29,16 @@ use crate::audio::AudioPlayer;
 use crate::display::refresh::{FrameChange, RefreshAction, RefreshDecider};
 use crate::display::{Display, DisplayError};
 use crate::doctor::SystemHealth;
+use crate::library::{Axis, Library};
 use crate::nav::Screen;
 use crate::obs::{Health, HealthCheck};
 use crate::ports::{Controls, InputEvent, Power, Storage};
 use crate::power::{PowerConfig, PowerEvent, PowerService};
-use crate::screens::menu::{self, MenuView};
+use crate::screens::browse::{self, BrowseView};
+use crate::screens::grid::{self, GridView};
+use crate::screens::home::{self, HomeView};
 use crate::screens::now_playing::{self, NowPlayingView};
+use crate::screens::settings;
 
 /// Tuning knobs for [`App::new`]: the deck's resample quality, the owned
 /// [`PowerService`]'s thresholds, and the provisional volume-per-detent
@@ -208,7 +212,8 @@ impl<
             volume_step: config.volume_step,
             refresh: RefreshDecider::new(),
             panel_frame: None,
-            ui_screen: Screen::NowPlaying, // BISECT
+            // Default landing screen; the board picks its own via `set_screen`.
+            ui_screen: Screen::NowPlaying,
             ui_cursor: 0,
         }
     }
@@ -217,6 +222,15 @@ impl<
     /// `AudioPlayer::set_queue`.
     pub fn set_queue(&mut self, len: usize, start: usize) {
         self.player.set_queue(len, start);
+    }
+
+    /// Set the current UI screen, resetting the list cursor to the top. The board
+    /// calls this at boot to choose its landing screen (e.g. the Albums list);
+    /// navigation/controls drive it afterwards. [`render`](Self::render) routes
+    /// whichever screen is current.
+    pub fn set_screen(&mut self, screen: Screen) {
+        self.ui_screen = screen;
+        self.ui_cursor = 0;
     }
 
     /// Drive one scheduler period:
@@ -378,7 +392,11 @@ impl<
     /// Whatever [`now_playing::render`] or the chosen
     /// [`EinkRefresh`](crate::display::EinkRefresh) call returns — see
     /// [`DisplayError`].
-    pub fn render(&mut self, now_ms: u64) -> Result<RefreshAction, DisplayError> {
+    pub fn render(
+        &mut self,
+        now_ms: u64,
+        library: &dyn Library,
+    ) -> Result<RefreshAction, DisplayError> {
         let screen = self.ui_screen;
         let playing = self.player.state() == DeckState::Playing;
         // Read power before the display is mutably borrowed by the dirty tracker below.
@@ -443,36 +461,81 @@ impl<
         // this is a placeholder until the board supplies real time.
         let clock = "--:--";
         let mut tracker = DirtyTracker::new(&mut self.display);
-        if screen == Screen::NowPlaying {
-            let view = NowPlayingView {
-                title: &title,
-                // Album/artist/cover await the SD metadata index (#109); empty until then.
-                album: "",
-                artist: "",
-                cover: None,
-                elapsed_s,
-                total_s,
-            };
-            now_playing::render(&mut tracker, &view)?;
-        } else {
-            // Every non-NowPlaying screen renders the sidebar menu for now (the per-axis
-            // browse lists are a follow-up); the active tab is the current route.
-            // Idle (no track title yet) shows the localized "nothing playing" label
-            // rather than a blank strip; a real title passes through unchanged.
-            let now_playing: &str = if title.is_empty() {
-                crate::i18n::t(crate::i18n::Msg::NothingPlaying)
-            } else {
-                &title
-            };
-            let view = MenuView {
-                selected: self.ui_cursor,
-                active_tab: screen.active_tab(),
-                now_playing,
-                playing,
-                time: clock,
-                battery_permille,
-            };
-            menu::render(&mut tracker, &view)?;
+        // Route the current screen to its renderer. A drilled-in detail sub-route
+        // collapses to its parent tab (`active_tab`) — per-entity detail lists are
+        // a follow-up, so for now an Album/Artist/… shows its parent axis list.
+        match screen.active_tab() {
+            Screen::NowPlaying => {
+                let view = NowPlayingView {
+                    title: &title,
+                    // Album/artist/cover await now-playing metadata (#109); empty for now.
+                    album: "",
+                    artist: "",
+                    cover: None,
+                    elapsed_s,
+                    total_s,
+                };
+                now_playing::render(&mut tracker, &view)?;
+            }
+            Screen::Settings => {
+                settings::render(&mut tracker)?;
+            }
+            Screen::Home => {
+                // Idle (no track yet) shows the localized "nothing playing" label.
+                let track_title: &str = if title.is_empty() {
+                    crate::i18n::t(crate::i18n::Msg::NothingPlaying)
+                } else {
+                    &title
+                };
+                let view = HomeView {
+                    time: clock,
+                    battery_permille,
+                    playing,
+                    track_title,
+                    // Album/artist/cover await now-playing metadata (#109).
+                    album: "",
+                    artist: "",
+                    cover: None,
+                    selected: self.ui_cursor.min(Axis::ALL.len().saturating_sub(1)),
+                };
+                home::render(&mut tracker, &view)?;
+            }
+            tab => {
+                // A browse root: `active_tab` guarantees `tab` is one of the five
+                // list/grid roots here. Map it to its library axis, clamp the cursor
+                // to the real row count, and keep the selected row inside the window.
+                let axis = match tab {
+                    Screen::Tracks => Axis::Songs,
+                    Screen::Artists => Axis::Artists,
+                    Screen::Playlists => Axis::Playlists,
+                    Screen::Genres => Axis::Genres,
+                    // Albums (and any unreachable remainder) read as Albums.
+                    _ => Axis::Albums,
+                };
+                let count = library.count(axis);
+                let selected = self.ui_cursor.min(count.saturating_sub(1));
+                if matches!(axis, Axis::Artists | Axis::Genres) {
+                    let scroll = selected.saturating_sub(grid::WINDOW - 1);
+                    let view = GridView {
+                        axis,
+                        library,
+                        selected,
+                        scroll,
+                    };
+                    grid::render(&mut tracker, &view)?;
+                } else {
+                    let scroll = selected.saturating_sub(browse::WINDOW - 1);
+                    let view = BrowseView {
+                        axis,
+                        library,
+                        selected,
+                        scroll,
+                        // Albums show a cover thumbnail per row; text-first lists don't.
+                        covers: matches!(axis, Axis::Albums),
+                    };
+                    browse::render(&mut tracker, &view)?;
+                }
+            }
         }
         let dirty = tracker.into_dirty().as_rectangle();
 
@@ -989,16 +1052,17 @@ mod tests {
     fn render_succeeds_with_or_without_a_loaded_track() {
         run_on_big_stack(|| {
             let (mut app, _queue, _reading) = build_app(1);
+            let lib = crate::library::FixtureLibrary;
 
             // Nothing pumped yet this run -- `render` must still succeed
             // (title falls back to "No Track" per its docs) rather than
             // panicking on an absent `current()`/`decode_info()`.
-            assert!(app.render(0).is_ok());
+            assert!(app.render(0, &lib).is_ok());
 
             // After a tick the engine has auto-loaded track 0; `render` must
             // still succeed with a real decode chain behind it.
             app.tick(0);
-            assert!(app.render(0).is_ok());
+            assert!(app.render(0, &lib).is_ok());
         });
     }
 }

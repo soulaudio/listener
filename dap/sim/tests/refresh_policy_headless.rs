@@ -82,7 +82,12 @@ fn run_loop_scenario() {
     let mut steps = 0u64;
     let mut now_ms = 0;
     while now_ms < RUN_MS {
-        let outcome = firmware::step(&mut app, now_ms, &mut last_render_ms);
+        let outcome = firmware::step(
+            &mut app,
+            now_ms,
+            &mut last_render_ms,
+            &dap_core::library::FixtureLibrary,
+        );
         if let Some(result) = outcome.render {
             result.expect("SimDisplay must never fail a refresh");
         }
@@ -178,7 +183,8 @@ fn minor_change_scenario() {
 
     // Baseline: commit the settled frame. (Full because the panel is blank.)
     assert_eq!(
-        app.render(0).expect("render must succeed"),
+        app.render(0, &dap_core::library::FixtureLibrary)
+            .expect("render must succeed"),
         RefreshAction::Full,
         "the first frame must be committed fully — there is no prior image"
     );
@@ -187,7 +193,8 @@ fn minor_change_scenario() {
 
     // An identical frame, past the throttle, must still commit nothing.
     assert_eq!(
-        app.render(MIN_PARTIAL_INTERVAL_MS).expect("render"),
+        app.render(MIN_PARTIAL_INTERVAL_MS, &dap_core::library::FixtureLibrary)
+            .expect("render"),
         RefreshAction::None,
         "nothing changed, so nothing may be pushed"
     );
@@ -209,7 +216,10 @@ fn minor_change_scenario() {
              change, not the 1-field change under test (fixture too short?)"
         );
         action = app
-            .render(MIN_PARTIAL_INTERVAL_MS * 2)
+            .render(
+                MIN_PARTIAL_INTERVAL_MS * 2,
+                &dap_core::library::FixtureLibrary,
+            )
             .expect("render must succeed");
         if action != RefreshAction::None {
             break;
@@ -242,8 +252,11 @@ fn minor_change_scenario() {
 
     // Re-rendering an unchanged frame costs nothing at all, however long we wait.
     assert_eq!(
-        app.render(MIN_PARTIAL_INTERVAL_MS * 10)
-            .expect("render must succeed"),
+        app.render(
+            MIN_PARTIAL_INTERVAL_MS * 10,
+            &dap_core::library::FixtureLibrary
+        )
+        .expect("render must succeed"),
         RefreshAction::None,
         "an identical frame must never be re-committed"
     );
@@ -357,7 +370,9 @@ fn tick_until_rendered(
              content change, not the minor-change chain under test (synthetic \
              fixture too short?)"
         );
-        action = app.render(render_at).expect("render must succeed");
+        action = app
+            .render(render_at, &dap_core::library::FixtureLibrary)
+            .expect("render must succeed");
         if action != RefreshAction::None {
             break;
         }
@@ -396,7 +411,8 @@ fn full_refresh_forced_after_max_partials_scenario() {
     // Baseline: the first-ever render is always full -- there is no prior
     // image to partially update.
     assert_eq!(
-        app.render(0).expect("render must succeed"),
+        app.render(0, &dap_core::library::FixtureLibrary)
+            .expect("render must succeed"),
         RefreshAction::Full,
         "the first frame must be committed fully"
     );
@@ -470,7 +486,8 @@ fn dirty_rect_maps_to_partial_area_scenario() {
     );
 
     assert_eq!(
-        app.render(0).expect("render must succeed"),
+        app.render(0, &dap_core::library::FixtureLibrary)
+            .expect("render must succeed"),
         RefreshAction::Full,
         "the first frame must be committed fully"
     );
