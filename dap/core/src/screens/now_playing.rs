@@ -82,7 +82,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
             Text::new(view.time)
                 .scale(TextScale::Caption)
                 .role(Role::Muted),
-            Battery::new(view.battery_permille),
+            Battery::new(view.battery_permille).role(Role::Muted),
         ))
         .gap(eink_ui::Space::Sm)
         .align(eink_ui::Align::Start),

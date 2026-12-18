@@ -13,7 +13,7 @@ use crate::widget::{Constraints, DrawError, Size, Widget};
 /// Intrinsic geometry (pixels): a `BODY_W`×`BODY_H` body plus a `NUB_W`-wide
 /// terminal. Sized for a status bar at the panel's Caption scale.
 const BODY_W: u32 = 16;
-const BODY_H: u32 = 9;
+const BODY_H: u32 = 7;
 const NUB_W: u32 = 2;
 /// Inset of the fill from the body outline — just clears the 1px stroke, so the
 /// fill reads as flush (no negative-space gap).

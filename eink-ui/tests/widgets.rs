@@ -251,15 +251,15 @@ fn image_gray4_high_nibble_is_the_left_pixel() {
 fn battery_measures_to_its_fixed_size() {
     let theme = Theme::default();
     let size = Battery::new(500).measure(Constraints::loose(Size::new(200, 200)), &theme);
-    // BODY_W(16) + NUB_W(2) wide, BODY_H(9) tall.
-    assert_eq!(size, Size::new(18, 9));
+    // BODY_W(16) + NUB_W(2) wide, BODY_H(7) tall.
+    assert_eq!(size, Size::new(18, 7));
 }
 
 #[test]
 fn battery_fill_scales_with_charge() {
     let theme = Theme::default();
-    let full = render_in(&Battery::new(1000), &theme, 18, 9);
-    let empty = render_in(&Battery::new(0), &theme, 18, 9);
+    let full = render_in(&Battery::new(1000), &theme, 18, 7);
+    let empty = render_in(&Battery::new(0), &theme, 18, 7);
     assert!(
         full.coverage() > empty.coverage(),
         "a full battery inks more than an empty one"
