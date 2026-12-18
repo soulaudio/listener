@@ -1,47 +1,50 @@
-//! The Now-Playing screen: a play/pause icon + track title, a progress bar with
-//! an elapsed/total readout, and volume/battery — composed with the `eink-ui`
-//! toolkit's flexbox layout rather than hand-placed coordinates.
+//! The Now-Playing screen — modeled 1:1 on the E-Ink Player reference.
 //!
-//! Every field on [`NowPlayingView`] is computed fresh each frame from
-//! caller-supplied state, so the dynamic strings are formatted into stack
-//! `heapless::String` buffers and handed to `eink_ui::Text` (which borrows for
-//! the draw only — no per-frame allocation; this crate is no_std/no-alloc on
-//! target). The whole screen is one immediate-mode `eink_ui` widget tree built
-//! and drawn per frame.
+//! Top to bottom: a "Now Playing" header with repeat/shuffle action icons, the
+//! album title as a muted subtitle, a large [`Cover`] of the artwork, a progress
+//! bar with an elapsed/total readout, and the track title + artist centered
+//! below.
+//!
+//! Every field on [`NowPlayingView`] is computed fresh each frame; the elapsed
+//! and total times are formatted into stack `heapless::String` buffers and
+//! borrowed by `eink_ui::Text` for the draw only (no per-frame allocation — this
+//! crate is `no_std`/no-alloc on target). One immediate-mode widget tree per
+//! frame. (The cover is a placeholder until the art pipeline lands.)
 
 use core::fmt::Write as _;
 
-use eink_ui::{col, row, Glyph, Icon, ProgressBar, Role, Text, TextScale, Theme, Widget};
+use eink_ui::{
+    col, row, Align, Cover, Flexible, Glyph, Icon, ProgressBar, Role, Space, Spacer, Text,
+    TextScale, Theme, Widget,
+};
 use embedded_graphics::prelude::*;
 use heapless::String;
 
 use crate::display::{DisplayError, Gray4};
 
+/// Cover-art size in the now-playing screen, pixels (near the full panel width).
+const COVER_PX: u32 = 248;
+/// Header action-icon size, pixels.
+const ACTION_ICON: u32 = 18;
+
 /// Everything [`render`] needs to draw one frame of the Now-Playing screen.
 /// Built fresh by the caller (typically [`crate::app::App::render`]) from the
-/// player/power state at that moment — not retained state of its own.
+/// player state at that moment — not retained state of its own.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NowPlayingView<'a> {
-    /// Track title/identifier to display.
+    /// Track title, shown centered below the progress bar.
     pub title: &'a str,
+    /// Album title, shown as a muted subtitle under the header.
+    pub album: &'a str,
+    /// Artist, shown centered under the title.
+    pub artist: &'a str,
     /// Elapsed playback position, seconds.
     pub elapsed_s: u32,
     /// Track total duration, seconds (`0` if unknown).
     pub total_s: u32,
-    /// Output volume, `0.0..=1.0`.
-    pub volume: f32,
-    /// Battery state of charge, per-mille (`0..=1000`) — see
-    /// [`crate::ports::BatteryReading::soc_permille`].
-    pub battery_permille: u16,
-    /// Whether the deck is actively playing (drives the status icon).
-    pub playing: bool,
-    /// Wall-clock time for the status bar, e.g. `"14:30"`.
-    pub time: &'a str,
 }
 
-/// Draw `view` onto `d`: a white background, then a play/pause icon beside the
-/// title, a progress bar with a time readout, and a volume/battery row — laid
-/// out with `eink-ui`'s flexbox and drawn into the panel's full bounding box.
+/// Draw `view` onto `d`.
 ///
 /// # Errors
 /// [`DisplayError::Bus`] if any draw call into `d` fails. `D::Error` (an
@@ -60,40 +63,52 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
 ) -> Result<(), DisplayError> {
     d.clear(Gray4::WHITE).map_err(|_| DisplayError::Bus)?;
 
-    let glyph = if view.playing {
-        Glyph::Play
-    } else {
-        Glyph::Pause
-    };
-
-    let mut time_buf: String<32> = String::new();
-    let _ = write_time(&mut time_buf, view.elapsed_s, view.total_s);
-
-    let mut vol_buf: String<16> = String::new();
-    let vol_pct = (view.volume.clamp(0.0, 1.0) * 100.0) as u32;
-    let _ = write!(vol_buf, "VOL {vol_pct:>3}%");
+    let mut elapsed_buf: String<8> = String::new();
+    let _ = write_mmss(&mut elapsed_buf, view.elapsed_s);
+    let mut total_buf: String<8> = String::new();
+    let _ = write_mmss(&mut total_buf, view.total_s);
 
     let screen = col((
-        // The shared status-bar header (identical on every content screen).
-        super::header::status_bar(view.time, view.battery_permille),
-        // Header: play/pause icon beside the title.
+        // Header: title + repeat/shuffle action icons.
         row((
-            Icon::new(glyph, 40),
-            Text::new(view.title).scale(TextScale::Title),
+            Text::new(i18n_now_playing()).scale(TextScale::Title),
+            Spacer::new(),
+            Icon::new(Glyph::Repeat, ACTION_ICON).role(Role::Muted),
+            Icon::new(Glyph::Shuffle, ACTION_ICON).role(Role::Muted),
         ))
-        .gap(eink_ui::Space::Md)
-        .align(eink_ui::Align::Center),
-        // Progress bar + elapsed/total readout.
-        ProgressBar::new(view.elapsed_s, view.total_s).thickness(eink_ui::Space::Sm),
-        Text::new(&time_buf)
-            .scale(TextScale::Caption)
+        .gap(Space::Sm)
+        .align(Align::Center),
+        // Album subtitle.
+        Text::new(view.album)
+            .scale(TextScale::Body)
             .role(Role::Muted),
-        // Volume (battery moved to the status bar).
-        Text::new(&vol_buf).scale(TextScale::Caption),
+        // Large cover artwork (centered within the stretched row).
+        Cover::new(COVER_PX),
+        // Inline progress: elapsed, a bar filling the middle, total.
+        row((
+            Text::new(&elapsed_buf)
+                .scale(TextScale::Caption)
+                .role(Role::Muted),
+            Flexible::new(ProgressBar::new(view.elapsed_s, view.total_s).thickness(Space::Sm)),
+            Text::new(&total_buf)
+                .scale(TextScale::Caption)
+                .role(Role::Muted),
+        ))
+        .gap(Space::Sm)
+        .align(Align::Center),
+        // Track title + artist, centered.
+        col((
+            Text::new(view.title).scale(TextScale::Title),
+            Text::new(view.artist)
+                .scale(TextScale::Body)
+                .role(Role::Muted),
+        ))
+        .gap(Space::Xs)
+        .align(Align::Center),
     ))
-    .align(eink_ui::Align::Stretch)
-    .padding(eink_ui::Space::Lg)
-    .gap(eink_ui::Space::Lg);
+    .align(Align::Stretch)
+    .padding(Space::Md)
+    .gap(Space::Md);
 
     let area = d.bounding_box();
     let theme = Theme::default();
@@ -103,18 +118,15 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
     Ok(())
 }
 
-/// Format `elapsed_s`/`total_s` (seconds) as `"MM:SS / MM:SS"` into `buf`.
-/// Silently truncates (never panics) if `buf` is too small — see
-/// [`heapless::String`]'s `fmt::Write` impl.
-fn write_time(buf: &mut String<32>, elapsed_s: u32, total_s: u32) -> core::fmt::Result {
-    write!(
-        buf,
-        "{:02}:{:02} / {:02}:{:02}",
-        elapsed_s / 60,
-        elapsed_s % 60,
-        total_s / 60,
-        total_s % 60,
-    )
+/// The localized "Now Playing" header string.
+fn i18n_now_playing() -> &'static str {
+    crate::i18n::t(crate::i18n::Msg::NowPlaying)
+}
+
+/// Format `secs` as `"M:SS"` into `buf` (minutes not zero-padded, matching the
+/// reference "2:42"). Silently truncates (never panics) if `buf` is too small.
+fn write_mmss(buf: &mut String<8>, secs: u32) -> core::fmt::Result {
+    write!(buf, "{}:{:02}", secs / 60, secs % 60)
 }
 
 #[cfg(test)]
@@ -185,21 +197,18 @@ mod tests {
 
     fn sample_view() -> NowPlayingView<'static> {
         NowPlayingView {
-            title: "Test Track",
-            elapsed_s: 65,
-            total_s: 200,
-            volume: 0.75,
-            battery_permille: 823,
-            playing: true,
-            time: "14:30",
+            title: "Alpaca Mountain",
+            album: "The Rabbit That Hunts Tigers",
+            artist: "Yin Yin",
+            elapsed_s: 162,
+            total_s: 335,
         }
     }
 
     #[test]
     fn render_draws_a_non_blank_frame() {
-        let mut d = TinyDisplay::new(800, 480);
+        let mut d = TinyDisplay::new(280, 480);
         render(&mut d, &sample_view()).expect("render must succeed on a healthy display");
-
         let non_white = d.pixels.iter().filter(|&&p| p != Gray4::WHITE).count();
         assert!(
             non_white > 0,
@@ -209,9 +218,8 @@ mod tests {
 
     #[test]
     fn render_differs_between_distinct_titles() {
-        let mut a = TinyDisplay::new(800, 480);
-        let mut b = TinyDisplay::new(800, 480);
-
+        let mut a = TinyDisplay::new(280, 480);
+        let mut b = TinyDisplay::new(280, 480);
         render(
             &mut a,
             &NowPlayingView {
@@ -223,15 +231,11 @@ mod tests {
         render(
             &mut b,
             &NowPlayingView {
-                title: "Zulu Zulu Zulu",
+                title: "Zulu Zulu",
                 ..sample_view()
             },
         )
         .expect("render b");
-
-        // Two different titles must produce different frames somewhere (the
-        // exact title position is the layout engine's business, so compare the
-        // whole frame rather than a hard-coded band).
         assert_ne!(a.pixels, b.pixels, "distinct titles must draw differently");
     }
 
@@ -239,22 +243,22 @@ mod tests {
     fn render_calls_no_refresh_itself() {
         // `render` only draws; committing the frame (`full_refresh`) is the
         // caller's job (`App::render` calls both).
-        let mut d = TinyDisplay::new(800, 480);
+        let mut d = TinyDisplay::new(280, 480);
         render(&mut d, &sample_view()).expect("render");
         assert_eq!(d.full_refresh_count, 0);
     }
 
     #[test]
-    fn write_time_formats_minutes_and_seconds() {
-        let mut buf: String<32> = String::new();
-        write_time(&mut buf, 65, 200).expect("fits in 32 bytes");
-        assert_eq!(buf.as_str(), "01:05 / 03:20");
+    fn write_mmss_formats_minutes_and_seconds() {
+        let mut buf: String<8> = String::new();
+        write_mmss(&mut buf, 162).expect("fits");
+        assert_eq!(buf.as_str(), "2:42");
     }
 
     #[test]
-    fn write_time_zero_total_is_unknown_duration() {
-        let mut buf: String<32> = String::new();
-        write_time(&mut buf, 5, 0).expect("fits in 32 bytes");
-        assert_eq!(buf.as_str(), "00:05 / 00:00");
+    fn write_mmss_zero_is_zero() {
+        let mut buf: String<8> = String::new();
+        write_mmss(&mut buf, 0).expect("fits");
+        assert_eq!(buf.as_str(), "0:00");
     }
 }

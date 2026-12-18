@@ -34,6 +34,8 @@ pub enum Glyph {
     Search,
     /// Two crossing arrows — the "shuffle" action.
     Shuffle,
+    /// Two opposed horizontal arrows — the "repeat / loop" action.
+    Repeat,
 }
 
 /// A fixed-size square icon rendering one of the built-in [`Glyph`]s in a
@@ -218,6 +220,33 @@ impl Widget for Icon {
                     Point::new(x1, y0),
                     Point::new(x1 - a, y0),
                     Point::new(x1, y0 + a),
+                )
+                .into_styled(fill)
+                .draw(target)?;
+            }
+            Glyph::Repeat => {
+                // Two stacked horizontal bars with opposed arrowheads (a cycle):
+                // top bar points right, bottom bar points left.
+                let a = (w / 4).max(2) as i32;
+                let ty = y0.saturating_add((h / 4) as i32);
+                let by = y1.saturating_sub((h / 4) as i32);
+                Line::new(Point::new(x0, ty), Point::new(x1, ty))
+                    .into_styled(stroke)
+                    .draw(target)?;
+                Triangle::new(
+                    Point::new(x1, ty),
+                    Point::new(x1 - a, ty - a / 2),
+                    Point::new(x1 - a, ty + a / 2),
+                )
+                .into_styled(fill)
+                .draw(target)?;
+                Line::new(Point::new(x0, by), Point::new(x1, by))
+                    .into_styled(stroke)
+                    .draw(target)?;
+                Triangle::new(
+                    Point::new(x0, by),
+                    Point::new(x0 + a, by - a / 2),
+                    Point::new(x0 + a, by + a / 2),
                 )
                 .into_styled(fill)
                 .draw(target)?;

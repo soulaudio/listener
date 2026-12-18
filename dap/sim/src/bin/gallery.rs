@@ -224,13 +224,11 @@ impl Shot {
             }
             Shot::NowPlaying => {
                 let view = NowPlayingView {
-                    title: "Golden Hour",
-                    elapsed_s: 73,
-                    total_s: 212,
-                    volume: 0.60,
-                    battery_permille: 820,
-                    playing: true,
-                    time: "14:30",
+                    title: "Alpaca Mountain",
+                    album: "The Rabbit That Hunts Tigers",
+                    artist: "Yin Yin",
+                    elapsed_s: 162,
+                    total_s: 335,
                 };
                 now_playing::render(&mut d, &view).expect("now_playing render");
             }

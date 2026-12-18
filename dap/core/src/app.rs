@@ -446,12 +446,11 @@ impl<
         if screen == Screen::NowPlaying {
             let view = NowPlayingView {
                 title: &title,
+                // Album/artist await the SD metadata index (#109); empty until then.
+                album: "",
+                artist: "",
                 elapsed_s,
                 total_s,
-                volume: self.volume,
-                battery_permille,
-                playing,
-                time: clock,
             };
             now_playing::render(&mut tracker, &view)?;
         } else {

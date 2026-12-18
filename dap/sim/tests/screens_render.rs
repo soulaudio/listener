@@ -14,12 +14,10 @@ fn now_playing_renders_non_blank_and_dumps_png() {
     let mut d = SimDisplay::new();
     let view = NowPlayingView {
         title: "Golden Hour",
+        album: "Scenery",
+        artist: "Ryo Fukui",
         elapsed_s: 73,
         total_s: 212,
-        volume: 0.60,
-        battery_permille: 820,
-        playing: true,
-        time: "14:30",
     };
     now_playing::render(&mut d, &view).expect("render must succeed against a healthy display");
 
