@@ -43,17 +43,29 @@ pub fn status_bar(time: &str, battery_permille: u16) -> impl Widget + '_ {
 ///
 /// Like [`status_bar`], relies on its parent column being [`Align::Stretch`] so
 /// the row spans the panel and the [`Spacer`] pushes the icons to the right edge.
-pub fn content_header(title: &str) -> impl Widget + '_ {
+pub fn content_header<'a>(title: &'a str, actions: &'a [Icon]) -> impl Widget + 'a {
     row((
         Text::new(title).scale(TextScale::Display),
         Spacer::new(),
+        row(actions).gap(Space::Sm),
+    ))
+    .gap(Space::Sm)
+    .align(Align::Center)
+}
+
+/// The content-header action icons, **Grid first**. The caller hands a sub-slice
+/// to [`content_header`]: the full set on grid-capable axes (Albums / Artists /
+/// Genres), or `&icons[1..]` (Sort / Search / Shuffle) on list-only axes (Songs /
+/// Playlists), matching the reference. Returned by value so it lives in the
+/// caller's frame for the duration of the draw.
+#[must_use]
+pub fn action_icons() -> [Icon; 4] {
+    [
         Icon::new(Glyph::Grid, ACTION_ICON),
         Icon::new(Glyph::Sort, ACTION_ICON),
         Icon::new(Glyph::Search, ACTION_ICON),
         Icon::new(Glyph::Shuffle, ACTION_ICON),
-    ))
-    .gap(Space::Sm)
-    .align(Align::Center)
+    ]
 }
 
 #[cfg(test)]

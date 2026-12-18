@@ -103,7 +103,7 @@ impl Widget for Icon {
             .build();
         let stroke = PrimitiveStyleBuilder::new()
             .stroke_color(theme.color(self.role))
-            .stroke_width((rect.size.height / 8).max(1))
+            .stroke_width((rect.size.height / 12).max(1))
             .build();
         let (x0, y0, x1, y1) = corners(rect);
         let w = rect.size.width;
@@ -189,14 +189,15 @@ impl Widget for Icon {
                 }
             }
             Glyph::Search => {
-                // A ring plus a diagonal handle to the bottom-right corner.
-                let d = (w * 3 / 5).max(2);
+                // A ring filling most of the box, plus a short handle off its
+                // lower-right edge to the corner (a magnifier).
+                let d = (w * 3 / 4).max(2);
                 Circle::new(Point::new(x0, y0), d)
                     .into_styled(stroke)
                     .draw(target)?;
-                let hx = x0 + d as i32 - d as i32 / 4;
-                let hy = y0 + d as i32 - d as i32 / 4;
-                Line::new(Point::new(hx, hy), Point::new(x1, y1))
+                // Start on the ring's SE edge (~0.85·d from the top-left origin).
+                let e = (d as i32).saturating_mul(85) / 100;
+                Line::new(Point::new(x0 + e, y0 + e), Point::new(x1, y1))
                     .into_styled(stroke)
                     .draw(target)?;
             }

@@ -97,8 +97,16 @@ where
 
     let list = List::new(rows.as_slice()).gap(Space::Md);
 
+    // The Grid (view-toggle) icon only on the visual axes; Songs/Playlists are
+    // list-only, so they drop it (Sort/Search/Shuffle), matching the reference.
+    let icons = super::header::action_icons();
+    let actions: &[_] = if matches!(view.axis, Axis::Albums) {
+        &icons
+    } else {
+        &icons[1..]
+    };
     let screen = col((
-        super::header::content_header(i18n::t(view.axis.heading())),
+        super::header::content_header(i18n::t(view.axis.heading()), actions),
         list,
     ))
     .align(Align::Stretch)

@@ -62,8 +62,9 @@ where
     let inner_w = w.saturating_sub(pad.saturating_mul(2));
     let pad_i = i32::try_from(pad).unwrap_or(0);
 
-    // Header.
-    let header = super::header::content_header(i18n::t(view.axis.heading()));
+    // Header — grid axes keep the full action set (Grid/Sort/Search/Shuffle).
+    let icons = super::header::action_icons();
+    let header = super::header::content_header(i18n::t(view.axis.heading()), &icons);
     let header_h = header
         .measure(Constraints::loose(Size::new(inner_w, h)), &theme)
         .h;
