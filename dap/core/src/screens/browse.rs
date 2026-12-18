@@ -1,65 +1,93 @@
-//! The browse-list screen — one renderer shared by every per-axis page (Albums,
-//! Artists, Playlists, Genres, Tracks).
+//! The browse-list screen — one renderer shared by every list axis (Albums,
+//! Songs, Playlists, …).
 //!
 //! Each page is the [content header](super::header::content_header) (the axis
-//! title + the Grid/Sort/Search/Shuffle action icons) over a selectable [`List`]
-//! of item names. Only the data differs between pages; the chrome is identical, so
-//! there is exactly one render path to keep consistent. `no_std`/no-alloc: the row
-//! widgets live in a fixed-capacity stack [`Vec`].
+//! title + the Grid/Sort/Search/Shuffle action icons) over a selectable,
+//! **virtualized** list: the screen reads only the rows in the visible window
+//! from a [`Library`], via `library.row(axis, scroll + i)`, so a huge library
+//! never materializes in RAM. Each row is two lines — a bold `name` over a muted
+//! `detail` (artist/year, "N songs", …), matching the reference.
 //!
-//! (Cover thumbnails + name/artist subtitles per the reference are a follow-up
-//! once the metadata/art pipeline lands — #109.)
+//! `no_std`/no-alloc: the visible row widgets live in a fixed-capacity stack
+//! [`Vec`]. (Cover thumbnails per the reference are a follow-up once the art
+//! pipeline lands.)
 
-use eink_ui::{col, Align, List, Role, Space, Text, TextScale, Theme, Widget};
+use eink_ui::{
+    col, row, Align, Dot, Flex, List, Role, Space, Spacer, Text, TextScale, Theme, Widget,
+};
 use embedded_graphics::prelude::*;
 use heapless::Vec;
 
 use crate::display::{DisplayError, Gray4};
-use crate::i18n::{self, Msg};
+use crate::i18n;
+use crate::library::{Axis, Library};
 
-/// Rows shown at once on the 280×480 panel (a screenful). Items beyond this are
-/// not drawn — scrolling is a follow-up when real libraries exceed a screen.
-pub const MAX_ROWS: usize = 12;
+/// Rows materialized at once (the visible window). A 280×480 panel fits ~10
+/// two-line rows under the header; the rest are reached by scrolling `scroll`.
+pub const WINDOW: usize = 10;
 
-/// Everything [`render`] needs to draw one browse page. Built by the caller from
-/// the current axis + the library slice for it.
-#[derive(Debug, Clone, Copy)]
-pub struct BrowseView<'a> {
-    /// The axis heading — `Msg::Albums`, `Msg::Artists`, … (localized). It is the
-    /// content header's title.
-    pub heading: Msg,
-    /// Item names to list (album/artist/track titles). Shown up to [`MAX_ROWS`].
-    pub items: &'a [&'a str],
-    /// Selected row index (the rotary cursor), clamped into range.
+/// Everything [`render`] needs to draw one browse page. The data comes from a
+/// [`Library`] keyed by [`Axis`] — not a baked slice — so the same view drives
+/// the sim's fixture and the device's SD index.
+pub struct BrowseView<'a, L: Library> {
+    /// Which library axis this page shows.
+    pub axis: Axis,
+    /// The library to read rows from.
+    pub library: &'a L,
+    /// Selected row index, **absolute** within the axis (not window-relative).
     pub selected: usize,
+    /// Index of the first visible row — the virtualization scroll offset.
+    pub scroll: usize,
 }
 
-/// Draw `view` onto `d`: the shared header, the axis heading, and the item list.
+/// A list row: a two-line name/detail block, a spacer, and a trailing selection
+/// [`Dot`] (filled for the selected row), matching the reference.
+type RowWidget<'a> = Flex<(Flex<(Text<'a>, Text<'a>)>, Spacer, Dot)>;
+
+/// Draw `view` onto `d`: the content header over the virtualized item window.
 ///
 /// # Errors
 /// [`DisplayError::Bus`] if a draw call into `d` fails (see
 /// [`crate::screens::now_playing::render`] for why `D::Error` maps to `Bus`).
-pub fn render<D: DrawTarget<Color = Gray4>>(
-    d: &mut D,
-    view: &BrowseView<'_>,
-) -> Result<(), DisplayError> {
+pub fn render<D, L>(d: &mut D, view: &BrowseView<'_, L>) -> Result<(), DisplayError>
+where
+    D: DrawTarget<Color = Gray4>,
+    L: Library,
+{
     d.clear(Gray4::WHITE).map_err(|_| DisplayError::Bus)?;
 
-    // Row widgets in a fixed-capacity stack Vec (no alloc); `List` borrows them.
-    let mut rows: Vec<Text, MAX_ROWS> = Vec::new();
-    for &item in view.items.iter().take(MAX_ROWS) {
-        let _ = rows.push(Text::new(item).scale(TextScale::Body));
+    // Materialize only the visible window [scroll, scroll + WINDOW). Each row
+    // carries its own selection dot, so the list needs no highlight bar.
+    let mut rows: Vec<RowWidget, WINDOW> = Vec::new();
+    for i in 0..WINDOW {
+        let idx = view.scroll + i;
+        let Some(r) = view.library.row(view.axis, idx) else {
+            break;
+        };
+        let item = row((
+            col((
+                Text::new(r.name).scale(TextScale::Body),
+                Text::new(r.detail.unwrap_or(""))
+                    .scale(TextScale::Caption)
+                    .role(Role::Muted),
+            ))
+            .gap(Space::Xs),
+            Spacer::new(),
+            Dot::new(idx == view.selected),
+        ))
+        .align(Align::Center);
+        let _ = rows.push(item);
     }
-    let selected = view.selected.min(rows.len().saturating_sub(1));
-    let list = List::new(rows.as_slice())
-        .selected(Some(selected))
-        .highlight(Role::Faint)
-        .gap(Space::Sm);
 
-    let screen = col((super::header::content_header(i18n::t(view.heading)), list))
-        .align(Align::Stretch)
-        .padding(Space::Md)
-        .gap(Space::Md);
+    let list = List::new(rows.as_slice()).gap(Space::Sm);
+
+    let screen = col((
+        super::header::content_header(i18n::t(view.axis.heading())),
+        list,
+    ))
+    .align(Align::Stretch)
+    .padding(Space::Md)
+    .gap(Space::Md);
 
     let area = d.bounding_box();
     let theme = Theme::default();
@@ -72,6 +100,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::FixtureLibrary;
 
     struct TinyDisplay {
         width: u32,
@@ -108,45 +137,45 @@ mod tests {
         }
     }
 
-    fn view() -> BrowseView<'static> {
-        BrowseView {
-            heading: Msg::Albums,
-            items: &["Golden Hour", "Random Access Memories", "In Rainbows"],
-            selected: 1,
-        }
+    fn render_albums(selected: usize, scroll: usize) -> TinyDisplay {
+        let lib = FixtureLibrary;
+        let mut d = TinyDisplay::new(280, 480);
+        render(
+            &mut d,
+            &BrowseView {
+                axis: Axis::Albums,
+                library: &lib,
+                selected,
+                scroll,
+            },
+        )
+        .expect("browse render");
+        d
     }
 
     #[test]
     fn renders_a_non_blank_frame() {
-        let mut d = TinyDisplay::new(280, 480);
-        render(&mut d, &view()).expect("browse render");
+        let d = render_albums(1, 0);
         let inked = d.pixels.iter().filter(|&&p| p != Gray4::WHITE).count();
-        assert!(inked > 0, "browse page must draw its header + list");
+        assert!(inked > 0, "browse page must draw its header + rows");
     }
 
     #[test]
     fn selection_changes_the_frame() {
-        let mut a = TinyDisplay::new(280, 480);
-        let mut b = TinyDisplay::new(280, 480);
-        render(
-            &mut a,
-            &BrowseView {
-                selected: 0,
-                ..view()
-            },
-        )
-        .expect("a");
-        render(
-            &mut b,
-            &BrowseView {
-                selected: 2,
-                ..view()
-            },
-        )
-        .expect("b");
         assert_ne!(
-            a.pixels, b.pixels,
+            render_albums(0, 0).pixels,
+            render_albums(2, 0).pixels,
             "a different selection must render differently"
+        );
+    }
+
+    #[test]
+    fn scrolling_shows_a_different_window() {
+        // With a scroll offset the materialized rows differ (virtualization).
+        assert_ne!(
+            render_albums(0, 0).pixels,
+            render_albums(0, 2).pixels,
+            "scrolling must change which rows are drawn"
         );
     }
 }

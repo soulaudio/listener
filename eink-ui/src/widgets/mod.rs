@@ -7,6 +7,7 @@
 mod battery;
 mod button;
 mod container;
+mod dot;
 mod flex;
 mod icon;
 mod image;
@@ -19,6 +20,7 @@ mod text;
 pub use battery::Battery;
 pub use button::Button;
 pub use container::Container;
+pub use dot::Dot;
 pub use flex::{col, row, Flex};
 pub use icon::{Glyph, Icon};
 pub use image::Image;

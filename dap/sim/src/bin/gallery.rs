@@ -15,7 +15,8 @@ use std::path::PathBuf;
 use embedded_graphics::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics::prelude::*;
 
-use dap_core::i18n::{self, Lang, Msg};
+use dap_core::i18n::{self, Lang};
+use dap_core::library::{Axis, FixtureLibrary};
 use dap_core::nav::Screen;
 use dap_core::screens::browse::{self, BrowseView};
 use dap_core::screens::health::{self, HealthView};
@@ -89,22 +90,24 @@ enum Shot {
     Loading,
     Menu,
     Albums,
+    Songs,
     Artists,
     Playlists,
-    Tracks,
+    Genres,
     NowPlaying,
     HealthFailed,
     HealthDegraded,
 }
 
 impl Shot {
-    const ALL: [Shot; 9] = [
+    const ALL: [Shot; 10] = [
         Shot::Loading,
         Shot::Menu,
         Shot::Albums,
+        Shot::Songs,
         Shot::Artists,
         Shot::Playlists,
-        Shot::Tracks,
+        Shot::Genres,
         Shot::NowPlaying,
         Shot::HealthFailed,
         Shot::HealthDegraded,
@@ -114,10 +117,11 @@ impl Shot {
         match self {
             Shot::Loading => "Loading",
             Shot::Menu => "Menu / sidebar",
-            Shot::Albums => "Browse — Albums",
-            Shot::Artists => "Browse — Artists",
-            Shot::Playlists => "Browse — Playlists",
-            Shot::Tracks => "Browse — Tracks",
+            Shot::Albums => "Albums",
+            Shot::Songs => "Songs",
+            Shot::Artists => "Artists",
+            Shot::Playlists => "Playlists",
+            Shot::Genres => "Genres",
             Shot::NowPlaying => "Now Playing",
             Shot::HealthFailed => "Healthcheck — failed",
             Shot::HealthDegraded => "Healthcheck — degraded",
@@ -130,9 +134,10 @@ impl Shot {
             Shot::Loading => "loading",
             Shot::Menu => "menu",
             Shot::Albums => "albums",
+            Shot::Songs => "songs",
             Shot::Artists => "artists",
             Shot::Playlists => "playlists",
-            Shot::Tracks => "tracks",
+            Shot::Genres => "genres",
             Shot::NowPlaying => "now_playing",
             Shot::HealthFailed => "health_failed",
             Shot::HealthDegraded => "health_degraded",
@@ -142,6 +147,7 @@ impl Shot {
     /// Render this screen with representative sample data into a fresh frame.
     fn render(self) -> Fb {
         let mut d = Fb::new();
+        let lib = FixtureLibrary;
         match self {
             Shot::Loading => loading::render(&mut d).expect("loading render"),
             Shot::Menu => {
@@ -156,64 +162,64 @@ impl Shot {
                 menu::render(&mut d, &view).expect("menu render");
             }
             Shot::Albums => {
-                let view = BrowseView {
-                    heading: Msg::Albums,
-                    items: &[
-                        "Golden Hour",
-                        "Random Access Memories",
-                        "In Rainbows",
-                        "Discovery",
-                        "OK Computer",
-                        "Currents",
-                    ],
-                    selected: 1,
-                };
-                browse::render(&mut d, &view).expect("browse render");
+                browse::render(
+                    &mut d,
+                    &BrowseView {
+                        axis: Axis::Albums,
+                        library: &lib,
+                        selected: 1,
+                        scroll: 0,
+                    },
+                )
+                .expect("browse render");
+            }
+            Shot::Songs => {
+                browse::render(
+                    &mut d,
+                    &BrowseView {
+                        axis: Axis::Songs,
+                        library: &lib,
+                        selected: 2,
+                        scroll: 0,
+                    },
+                )
+                .expect("browse render");
             }
             Shot::Artists => {
-                let view = BrowseView {
-                    heading: Msg::Artists,
-                    items: &[
-                        "Daft Punk",
-                        "Radiohead",
-                        "Tame Impala",
-                        "Kavinsky",
-                        "Boards of Canada",
-                        "Aphex Twin",
-                    ],
-                    selected: 0,
-                };
-                browse::render(&mut d, &view).expect("browse render");
+                browse::render(
+                    &mut d,
+                    &BrowseView {
+                        axis: Axis::Artists,
+                        library: &lib,
+                        selected: 0,
+                        scroll: 0,
+                    },
+                )
+                .expect("browse render");
             }
             Shot::Playlists => {
-                let view = BrowseView {
-                    heading: Msg::Playlists,
-                    items: &[
-                        "Focus",
-                        "Evening",
-                        "Workout",
-                        "Roadtrip",
-                        "Chill",
-                        "Favorites",
-                    ],
-                    selected: 2,
-                };
-                browse::render(&mut d, &view).expect("browse render");
+                browse::render(
+                    &mut d,
+                    &BrowseView {
+                        axis: Axis::Playlists,
+                        library: &lib,
+                        selected: 2,
+                        scroll: 0,
+                    },
+                )
+                .expect("browse render");
             }
-            Shot::Tracks => {
-                let view = BrowseView {
-                    heading: Msg::Tracks,
-                    items: &[
-                        "Golden Hour",
-                        "Get Lucky",
-                        "Nightcall",
-                        "Weird Fishes",
-                        "Instant Crush",
-                        "The Less I Know the Better",
-                    ],
-                    selected: 3,
-                };
-                browse::render(&mut d, &view).expect("browse render");
+            Shot::Genres => {
+                browse::render(
+                    &mut d,
+                    &BrowseView {
+                        axis: Axis::Genres,
+                        library: &lib,
+                        selected: 3,
+                        scroll: 0,
+                    },
+                )
+                .expect("browse render");
             }
             Shot::NowPlaying => {
                 let view = NowPlayingView {

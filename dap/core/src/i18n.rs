@@ -61,6 +61,8 @@ pub enum Msg {
     Genres,
     /// "Tracks" tab / header.
     Tracks,
+    /// "Songs" library axis heading (the reference's name for the tracks list).
+    Songs,
     /// "Now Playing" full-page header.
     NowPlaying,
     /// "Settings" (footer gear).
@@ -97,6 +99,7 @@ pub const ALL_MESSAGES: &[Msg] = &[
     Msg::Playlists,
     Msg::Genres,
     Msg::Tracks,
+    Msg::Songs,
     Msg::NowPlaying,
     Msg::Settings,
     Msg::NothingPlaying,
@@ -123,6 +126,7 @@ pub const fn text(lang: Lang, m: Msg) -> &'static str {
         (Lang::En, Msg::Playlists) => "Playlists",
         (Lang::En, Msg::Genres) => "Genres",
         (Lang::En, Msg::Tracks) => "Tracks",
+        (Lang::En, Msg::Songs) => "Songs",
         (Lang::En, Msg::NowPlaying) => "Now Playing",
         (Lang::En, Msg::Settings) => "Settings",
         (Lang::En, Msg::NothingPlaying) => "Nothing playing",
