@@ -38,11 +38,13 @@ pub struct Text<'a> {
     scale: TextScale,
     role: Role,
     italic: bool,
+    /// `0` = single line (clip); `n > 0` = word-wrap up to `n` lines.
+    wrap_lines: u16,
 }
 
 impl<'a> Text<'a> {
     /// Create a `Text` widget over `content`, defaulting to
-    /// [`TextScale::Body`] / [`Role::Ink`], upright.
+    /// [`TextScale::Body`] / [`Role::Ink`], upright, single-line.
     #[must_use]
     pub const fn new(content: &'a str) -> Self {
         Text {
@@ -50,6 +52,7 @@ impl<'a> Text<'a> {
             scale: TextScale::Body,
             role: Role::Ink,
             italic: false,
+            wrap_lines: 0,
         }
     }
 
@@ -71,6 +74,16 @@ impl<'a> Text<'a> {
     #[must_use]
     pub const fn italic(mut self) -> Self {
         self.italic = true;
+        self
+    }
+
+    /// Word-wrap across up to `lines` lines (to the draw rect's width) instead of
+    /// clipping to a single line. Reserves `lines` line-heights of vertical space.
+    /// Place the `Text` in a [`Flexible`](super::Flexible) (or give it a bounded
+    /// width) so it wraps to the intended width rather than its natural one.
+    #[must_use]
+    pub const fn wrap(mut self, lines: u16) -> Self {
+        self.wrap_lines = lines;
         self
     }
 }
@@ -159,6 +172,97 @@ where
     }
 }
 
+/// Word-wrap `content` into `rect` (left-aligned) in face `F`, up to `max_lines`
+/// lines. Breaks on ASCII spaces; a word wider than the line overflows rather
+/// than splitting mid-word; lines past `max_lines` are dropped.
+fn wrap_line<F, D>(
+    content: &str,
+    rect: Rectangle,
+    color: Gray4,
+    line_h: u32,
+    max_lines: u32,
+    target: &mut D,
+) -> Result<(), DrawError<D::Error>>
+where
+    F: Font,
+    D: DrawTarget<Color = Gray4>,
+{
+    let max_w = rect.size.width;
+    let x = rect.top_left.x;
+    let step = i32::try_from(line_h).unwrap_or(0);
+    let mut y = rect.top_left.y;
+    let mut lines: u32 = 0;
+    let mut line_start = 0usize; // byte offset where the current line begins
+    let mut line_end = 0usize; // end of the last word accepted onto the line
+    let mut offset = 0usize; // running byte offset into `content`
+
+    for word in content.split(' ') {
+        let word_start = offset;
+        let word_end = offset + word.len();
+        offset = word_end + 1; // step past the single separating space
+        if word.is_empty() {
+            continue; // consecutive spaces
+        }
+        let fits = advance_width::<F>(&content[line_start..word_end]) <= max_w;
+        if fits || line_end == line_start {
+            // Accept the word (force the first word even if it overflows).
+            line_end = word_end;
+        } else {
+            render_line::<F, D>(
+                &content[line_start..line_end],
+                Point::new(x, y),
+                color,
+                target,
+            )?;
+            y = y.saturating_add(step);
+            lines += 1;
+            if lines >= max_lines {
+                return Ok(()); // out of lines: drop the rest
+            }
+            line_start = word_start;
+            line_end = word_end;
+        }
+    }
+    if line_start < line_end && lines < max_lines {
+        render_line::<F, D>(
+            &content[line_start..line_end],
+            Point::new(x, y),
+            color,
+            target,
+        )?;
+    }
+    Ok(())
+}
+
+/// Dispatch a word-wrap to the Helvetica face for `scale`.
+fn wrap_scaled<D>(
+    scale: TextScale,
+    content: &str,
+    rect: Rectangle,
+    color: Gray4,
+    max_lines: u32,
+    target: &mut D,
+) -> Result<(), DrawError<D::Error>>
+where
+    D: DrawTarget<Color = Gray4>,
+{
+    let line_h = line_height(scale);
+    match scale {
+        TextScale::Caption => wrap_line::<fonts::u8g2_font_helvR10_tf, D>(
+            content, rect, color, line_h, max_lines, target,
+        ),
+        TextScale::Body => wrap_line::<fonts::u8g2_font_helvR12_tf, D>(
+            content, rect, color, line_h, max_lines, target,
+        ),
+        TextScale::Title => wrap_line::<fonts::u8g2_font_helvB14_tf, D>(
+            content, rect, color, line_h, max_lines, target,
+        ),
+        TextScale::Display => wrap_line::<fonts::u8g2_font_helvB18_tf, D>(
+            content, rect, color, line_h, max_lines, target,
+        ),
+    }
+}
+
 /// A [`DrawTarget`] wrapper that slants everything drawn through it to the right
 /// (faux-italic): a pixel `dy` pixels above `pivot_y` is shifted right by
 /// `dy / SLANT_DEN`. Overriding only `draw_iter` is enough — the default
@@ -200,6 +304,11 @@ impl<'a> Widget for Text<'a> {
             TextScale::Display => advance_width::<fonts::u8g2_font_helvB18_tf>(self.content),
         };
         let h = line_height(self.scale);
+        if self.wrap_lines > 0 {
+            // Reserve N lines; the real wrap happens against the draw rect's width.
+            let total_h = h.saturating_mul(u32::from(self.wrap_lines));
+            return limits.clamp(Size::new(w, total_h));
+        }
         // Italic leans the top right; reserve that extra advance so it never clips.
         let lean = if self.italic {
             u32::try_from(h.max(1) as i32 / SLANT_DEN).unwrap_or(0)
@@ -217,6 +326,16 @@ impl<'a> Widget for Text<'a> {
     ) -> Result<(), DrawError<D::Error>> {
         let color = theme.color(self.role);
         let pos = rect.top_left;
+        if self.wrap_lines > 0 {
+            return wrap_scaled(
+                self.scale,
+                self.content,
+                rect,
+                color,
+                u32::from(self.wrap_lines),
+                target,
+            );
+        }
         if self.italic {
             // Pivot at the line's baseline-ish bottom so the top leans right.
             let pivot_y = rect.top_left.y + i32::try_from(line_height(self.scale)).unwrap_or(0);

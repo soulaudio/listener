@@ -15,8 +15,8 @@
 //! Built fresh each frame from a [`HomeView`]; no retained state.
 
 use eink_ui::{
-    col, row, Align, Battery, Cover, Dot, Glyph, Icon, Role, Space, Spacer, Text, TextScale, Theme,
-    Widget,
+    col, row, Align, Battery, Cover, Dot, Flexible, Glyph, Icon, Role, Space, Spacer, Text,
+    TextScale, Theme, Widget,
 };
 use embedded_graphics::prelude::*;
 
@@ -90,14 +90,16 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
         Text::new(view.track_title).scale(TextScale::Display),
         row((
             Cover::new(COVER_PX),
-            col((
-                Text::new(view.album).scale(TextScale::Body),
-                Text::new(view.artist)
-                    .scale(TextScale::Caption)
-                    .role(Role::Muted)
-                    .italic(),
-            ))
-            .gap(Space::Xs),
+            Flexible::new(
+                col((
+                    Text::new(view.album).scale(TextScale::Body).wrap(2),
+                    Text::new(view.artist)
+                        .scale(TextScale::Caption)
+                        .role(Role::Muted)
+                        .italic(),
+                ))
+                .gap(Space::Xs),
+            ),
         ))
         .gap(Space::Md)
         .align(Align::Center),
