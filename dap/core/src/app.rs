@@ -40,6 +40,51 @@ use crate::screens::home::{self, HomeView};
 use crate::screens::now_playing::{self, NowPlayingView};
 use crate::screens::settings;
 
+/// Rows visible in a browse/grid window — what the scroll offset is computed
+/// against. Matches `screens::browse::WINDOW` / `screens::grid::WINDOW`.
+const LIST_WINDOW: usize = 8;
+
+/// The scroll offset that keeps `cursor` visible given the current `scroll`, a
+/// `window` of visible rows, and the total `count`. The window stays put while the
+/// cursor moves inside it, shifts by the minimum to re-include the cursor when it
+/// crosses an edge, and never leaves a trailing gap of empty rows past the end.
+fn scroll_to_show(cursor: usize, scroll: usize, window: usize, count: usize) -> usize {
+    if count == 0 || window == 0 {
+        return 0;
+    }
+    let mut s = scroll;
+    if cursor < s {
+        s = cursor;
+    } else if cursor >= s + window {
+        s = cursor + 1 - window;
+    }
+    s.min(count.saturating_sub(window))
+}
+
+/// The library [`Axis`] a browse/grid root screen lists. `active_tab` collapses
+/// detail sub-routes first, so only the five roots reach here (anything else reads
+/// as Albums).
+fn axis_for_tab(tab: Screen) -> Axis {
+    match tab {
+        Screen::Tracks => Axis::Songs,
+        Screen::Artists => Axis::Artists,
+        Screen::Playlists => Axis::Playlists,
+        Screen::Genres => Axis::Genres,
+        _ => Axis::Albums,
+    }
+}
+
+/// How many items the cursor navigates on the screen currently showing: the axis
+/// row count for a browse/grid root, the fixed nav-row count for Home, and 0 for
+/// the non-list screens (Now-Playing transport, static Settings).
+fn screen_item_count(screen: Screen, library: &dyn Library) -> usize {
+    match screen.active_tab() {
+        Screen::Home => Axis::ALL.len(),
+        Screen::NowPlaying | Screen::Settings => 0,
+        tab => library.count(axis_for_tab(tab)),
+    }
+}
+
 /// Tuning knobs for [`App::new`]: the deck's resample quality, the owned
 /// [`PowerService`]'s thresholds, and the provisional volume-per-detent
 /// step.
@@ -85,6 +130,11 @@ pub struct TickOutcome {
     pub volume_delta: f32,
     /// A `LongPress` advanced to the next track this tick.
     pub track_advanced: bool,
+    /// The list selection (cursor/scroll) moved this tick — a navigation step.
+    /// The run loop treats this as a reason to render promptly (see
+    /// [`firmware::step`](crate::firmware::step)); the render then commits it as an
+    /// immediate, interactive partial refresh rather than waiting out the throttle.
+    pub selection_moved: bool,
     /// [`PowerEvent::LowBattery`] fired this tick (playback was paused in
     /// response).
     pub low_battery: bool,
@@ -132,6 +182,16 @@ pub struct App<
     /// `Nav` by value (a `heapless::Vec` field here HardFaulted the board's render).
     ui_screen: Screen,
     ui_cursor: usize,
+    /// First visible row of the browse/grid window — the virtualization scroll
+    /// offset. Stateful so the window stays put while the cursor moves inside it and
+    /// shifts only when the cursor would leave; kept in sync by
+    /// [`move_selection`](Self::move_selection) and re-clamped against the live item
+    /// count every [`render`](Self::render).
+    ui_scroll: usize,
+    /// Item count of the current screen's axis, refreshed each render from the
+    /// library. Lets [`move_selection`](Self::move_selection) (which runs in `tick`,
+    /// with no library handle) clamp the cursor without re-reading the catalog.
+    ui_count: usize,
 }
 
 /// The rendered-granularity summary of one frame, for deciding whether the panel
@@ -173,6 +233,10 @@ impl FrameSummary {
                 || self.elapsed_s != panel.elapsed_s
                 || self.volume_pct != panel.volume_pct
                 || self.battery_pct != panel.battery_pct,
+            // A cursor move is inherently user-initiated navigation — the signal the
+            // refresh policy uses to commit an immediate (un-throttled) partial so
+            // scrolling stays responsive. Passive readout ticks leave this false.
+            interactive: self.cursor != panel.cursor,
         }
     }
 }
@@ -215,6 +279,8 @@ impl<
             // Default landing screen; the board picks its own via `set_screen`.
             ui_screen: Screen::NowPlaying,
             ui_cursor: 0,
+            ui_scroll: 0,
+            ui_count: 0,
         }
     }
 
@@ -231,6 +297,39 @@ impl<
     pub fn set_screen(&mut self, screen: Screen) {
         self.ui_screen = screen;
         self.ui_cursor = 0;
+        self.ui_scroll = 0;
+    }
+
+    /// Move the list cursor by `delta` rows (a navigation detent / button step),
+    /// keeping the scroll window following it, and return whether it actually moved.
+    /// Clamps to the current axis's item count ([`ui_count`](Self::ui_count),
+    /// refreshed each render); `wrap` cycles past the ends (handy for a single
+    /// bring-up button) instead of stopping. Runs in `tick` with no library handle,
+    /// so it relies on the cached count — a no-op on an empty list.
+    pub fn move_selection(&mut self, delta: i32, wrap: bool) -> bool {
+        let count = self.ui_count;
+        if count == 0 {
+            return false;
+        }
+        let n = count as i32;
+        let next = if wrap {
+            (self.ui_cursor as i32 + delta).rem_euclid(n)
+        } else {
+            (self.ui_cursor as i32 + delta).clamp(0, n - 1)
+        };
+        let next = next as usize;
+        if next == self.ui_cursor {
+            return false;
+        }
+        self.ui_cursor = next;
+        self.ui_scroll = scroll_to_show(next, self.ui_scroll, LIST_WINDOW, count);
+        true
+    }
+
+    /// The current item count of the showing axis (0 until the first render).
+    #[must_use]
+    pub fn ui_count(&self) -> usize {
+        self.ui_count
     }
 
     /// Drive one scheduler period:
@@ -254,6 +353,7 @@ impl<
             play_pause_toggled: false,
             volume_delta: 0.0,
             track_advanced: false,
+            selection_moved: false,
             low_battery: false,
             critical_shutdown: false,
             pump: Ok(Progress::Idle),
@@ -284,26 +384,47 @@ impl<
         outcome
     }
 
-    /// PROVISIONAL input mapping — see the module docs. Kept as one small
-    /// function so the real UI (a later task) has a single, obvious seam to
-    /// replace.
+    /// Screen-aware input mapping. On **Now-Playing** the controls are transport
+    /// (the old provisional behaviour): rotate = volume, press = play/pause,
+    /// long-press = next. On every **list/grid** screen the same events navigate
+    /// instead — rotate = move the selection, press = advance it (a single-button
+    /// bring-up affordance; the real encoder build gives press a select/drill-in
+    /// meaning), long-press = jump to the top. A navigation step sets
+    /// [`selection_moved`](TickOutcome::selection_moved) so the loop renders it as
+    /// an immediate interactive refresh. One small seam for the real UI to extend.
     fn map_input(&mut self, event: InputEvent, outcome: &mut TickOutcome) {
+        let navigating = !matches!(self.ui_screen.active_tab(), Screen::NowPlaying);
         match event {
-            InputEvent::Press => {
-                if self.player.state() == DeckState::Playing {
-                    self.player.pause();
-                } else {
-                    self.player.play();
-                    // Pressing play surfaces Now-Playing (back returns to the menu).
-                    self.ui_screen = Screen::NowPlaying;
+            InputEvent::Rotate(n) if navigating => {
+                if self.move_selection(i32::from(n), false) {
+                    outcome.selection_moved = true;
                 }
-                outcome.play_pause_toggled = true;
             }
             InputEvent::Rotate(n) => {
                 let delta = f32::from(n) * self.volume_step;
                 self.volume = (self.volume + delta).clamp(0.0, 1.0);
                 self.player.set_volume(self.volume);
                 outcome.volume_delta += delta;
+            }
+            InputEvent::Press if navigating => {
+                if self.move_selection(1, true) {
+                    outcome.selection_moved = true;
+                }
+            }
+            InputEvent::Press => {
+                if self.player.state() == DeckState::Playing {
+                    self.player.pause();
+                } else {
+                    self.player.play();
+                }
+                outcome.play_pause_toggled = true;
+            }
+            InputEvent::LongPress if navigating => {
+                if self.ui_cursor != 0 || self.ui_scroll != 0 {
+                    self.ui_cursor = 0;
+                    self.ui_scroll = 0;
+                    outcome.selection_moved = true;
+                }
             }
             InputEvent::LongPress => {
                 let _ = self.player.next();
@@ -432,6 +553,21 @@ impl<
             (0, 0, 0, 0)
         };
 
+        // Refresh the showing axis's item count and keep the cursor + scroll window
+        // valid against it (the list may have shrunk, or the screen just changed).
+        // Done before the summary and the draw so all three agree on the geometry,
+        // and so `move_selection` (which runs in `tick`, with no library) can clamp
+        // against this cached `ui_count`.
+        self.ui_count = screen_item_count(screen, library);
+        if self.ui_count == 0 {
+            self.ui_cursor = 0;
+            self.ui_scroll = 0;
+        } else {
+            self.ui_cursor = self.ui_cursor.min(self.ui_count - 1);
+            self.ui_scroll =
+                scroll_to_show(self.ui_cursor, self.ui_scroll, LIST_WINDOW, self.ui_count);
+        }
+
         // Summarize at RENDERED granularity (see `FrameSummary`) so a change too small to
         // print doesn't cost a refresh; a screen switch or cursor move is captured too.
         let frame = FrameSummary {
@@ -449,6 +585,7 @@ impl<
             None => FrameChange {
                 content: true,
                 minor: false,
+                interactive: false,
             },
             Some(panel) => frame.change_from(panel),
         };
@@ -496,40 +633,30 @@ impl<
                     album: "",
                     artist: "",
                     cover: None,
-                    selected: self.ui_cursor.min(Axis::ALL.len().saturating_sub(1)),
+                    // Clamped against the nav-row count above.
+                    selected: self.ui_cursor,
                 };
                 home::render(&mut tracker, &view)?;
             }
             tab => {
-                // A browse root: `active_tab` guarantees `tab` is one of the five
-                // list/grid roots here. Map it to its library axis, clamp the cursor
-                // to the real row count, and keep the selected row inside the window.
-                let axis = match tab {
-                    Screen::Tracks => Axis::Songs,
-                    Screen::Artists => Axis::Artists,
-                    Screen::Playlists => Axis::Playlists,
-                    Screen::Genres => Axis::Genres,
-                    // Albums (and any unreachable remainder) read as Albums.
-                    _ => Axis::Albums,
-                };
-                let count = library.count(axis);
-                let selected = self.ui_cursor.min(count.saturating_sub(1));
+                // A browse root (`active_tab` collapsed any detail sub-route to it).
+                // The cursor + scroll window were already clamped/followed against
+                // this axis's count above, so just hand them to the screen.
+                let axis = axis_for_tab(tab);
                 if matches!(axis, Axis::Artists | Axis::Genres) {
-                    let scroll = selected.saturating_sub(grid::WINDOW - 1);
                     let view = GridView {
                         axis,
                         library,
-                        selected,
-                        scroll,
+                        selected: self.ui_cursor,
+                        scroll: self.ui_scroll,
                     };
                     grid::render(&mut tracker, &view)?;
                 } else {
-                    let scroll = selected.saturating_sub(browse::WINDOW - 1);
                     let view = BrowseView {
                         axis,
                         library,
-                        selected,
-                        scroll,
+                        selected: self.ui_cursor,
+                        scroll: self.ui_scroll,
                         // Albums show a cover thumbnail per row; text-first lists don't.
                         covers: matches!(axis, Axis::Albums),
                     };
@@ -989,6 +1116,86 @@ mod tests {
             let outcome = app.tick(1_000);
             assert!(outcome.track_advanced);
             assert_eq!(app.player().current(), Some(1));
+        });
+    }
+
+    #[test]
+    fn scroll_window_follows_the_cursor() {
+        // Cursor inside the window: no shift.
+        assert_eq!(scroll_to_show(3, 0, 8, 100), 0);
+        // Cursor crossing the bottom edge: shift so it's the last visible row.
+        assert_eq!(scroll_to_show(8, 0, 8, 100), 1);
+        assert_eq!(scroll_to_show(20, 0, 8, 100), 13);
+        // Cursor above the window: the window jumps up to it.
+        assert_eq!(scroll_to_show(5, 13, 8, 100), 5);
+        // Never a trailing gap: the last window clamps to count - window.
+        assert_eq!(scroll_to_show(99, 0, 8, 100), 92);
+        // Everything fits in one window: always 0.
+        assert_eq!(scroll_to_show(4, 0, 8, 5), 0);
+        // Empty list: 0.
+        assert_eq!(scroll_to_show(0, 0, 8, 0), 0);
+    }
+
+    #[test]
+    fn pressing_a_list_advances_the_selection_without_transport() {
+        run_on_big_stack(|| {
+            let (mut app, queue, _reading) = build_app(1);
+            let lib = crate::library::FixtureLibrary;
+            app.set_screen(crate::nav::Screen::Albums);
+
+            // The first render establishes the axis item count the cursor navigates.
+            assert!(matches!(app.render(0, &lib), Ok(RefreshAction::Full)));
+            assert_eq!(app.ui_count(), 7, "FixtureLibrary has 7 albums");
+
+            // A press on a list advances the selection (single-button bring-up) — it
+            // navigates; it must NOT toggle transport or advance the track.
+            queue.push(InputEvent::Press);
+            let outcome = app.tick(1_000);
+            assert!(
+                outcome.selection_moved,
+                "press on a list moves the selection"
+            );
+            assert!(
+                !outcome.play_pause_toggled,
+                "press navigates here, not transport"
+            );
+            assert!(!outcome.track_advanced);
+
+            // (That this move commits as an immediate interactive partial refresh is
+            // proven end-to-end in dap-sim, where SimDisplay consumes the pixel stream
+            // so the dirty tracker yields a region — StubDisplay here discards pixels,
+            // so no dirty rectangle is produced. The decider's interactive path itself
+            // is unit-tested in `display::refresh`.)
+        });
+    }
+
+    #[test]
+    fn rotate_scrolls_on_a_list_but_sets_volume_on_now_playing() {
+        run_on_big_stack(|| {
+            let (mut app, queue, _reading) = build_app(1);
+            let lib = crate::library::FixtureLibrary;
+
+            // On a list, a rotate detent moves the selection (no volume change).
+            app.set_screen(crate::nav::Screen::Albums);
+            let _ = app.render(0, &lib);
+            queue.push(InputEvent::Rotate(1));
+            let outcome = app.tick(1_000);
+            assert!(outcome.selection_moved, "rotate on a list scrolls");
+            assert_eq!(
+                outcome.volume_delta, 0.0,
+                "rotate on a list must not touch volume"
+            );
+
+            // On Now-Playing, the same detent is volume (the transport behaviour).
+            app.set_screen(crate::nav::Screen::NowPlaying);
+            let _ = app.render(2_000, &lib);
+            queue.push(InputEvent::Rotate(-1));
+            let outcome = app.tick(3_000);
+            assert!(
+                !outcome.selection_moved,
+                "rotate on Now-Playing is volume, not nav"
+            );
+            assert!(outcome.volume_delta < 0.0, "rotate down lowers volume");
         });
     }
 

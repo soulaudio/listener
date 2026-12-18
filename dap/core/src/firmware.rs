@@ -101,6 +101,7 @@ where
 
     let notable = tick.play_pause_toggled
         || tick.track_advanced
+        || tick.selection_moved
         || tick.volume_delta != 0.0
         || tick.low_battery
         || tick.critical_shutdown

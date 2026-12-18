@@ -133,6 +133,12 @@ pub struct FrameChange {
     /// readout ticking, a volume or battery indicator moving. Earns a throttled
     /// [`Partial`](RefreshAction::Partial).
     pub minor: bool,
+    /// The minor change was **user-initiated** — a navigation / list-cursor move,
+    /// not a passive readout tick. Interactive changes bypass the
+    /// [`MIN_PARTIAL_INTERVAL_MS`] time throttle (so scrolling a list feels
+    /// responsive, refreshing as fast as the panel allows) while still respecting
+    /// the [`MAX_PARTIALS_BEFORE_FULL`] ghosting cap. Ignored unless `minor` is set.
+    pub interactive: bool,
 }
 
 impl FrameChange {
@@ -142,6 +148,7 @@ impl FrameChange {
         Self {
             content: false,
             minor: false,
+            interactive: false,
         }
     }
 
@@ -257,10 +264,19 @@ impl RefreshDecider {
         if self.partials_since_full >= MAX_PARTIALS_BEFORE_FULL {
             return self.commit_full(now_ms);
         }
-        // Minor-only change: rate-limit it. This is the clause that turns a
-        // once-per-second progress tick into a sustainable refresh load.
+        // Minor-only change: rate-limit it — the clause that turns a once-per-second
+        // progress tick into a sustainable refresh load. A *user-initiated* minor
+        // change (a navigation/cursor move) is exempt: the user is actively
+        // scrolling and expects to see each step, so it refreshes immediately
+        // (bounded only by the ghosting cap checked above), while passive readout
+        // ticks stay throttled.
+        let min_interval = if change.interactive {
+            0
+        } else {
+            MIN_PARTIAL_INTERVAL_MS
+        };
         let elapsed = now_ms.saturating_sub(self.last_refresh_ms.unwrap_or(now_ms));
-        if elapsed < MIN_PARTIAL_INTERVAL_MS {
+        if elapsed < min_interval {
             return RefreshAction::None;
         }
         match dirty {
@@ -346,6 +362,7 @@ mod tests {
         FrameChange {
             content: false,
             minor: true,
+            interactive: false,
         }
     }
 
@@ -353,6 +370,16 @@ mod tests {
         FrameChange {
             content: true,
             minor: false,
+            interactive: false,
+        }
+    }
+
+    /// A user-initiated minor change (a navigation/cursor move).
+    fn interactive() -> FrameChange {
+        FrameChange {
+            content: false,
+            minor: true,
+            interactive: true,
         }
     }
 
@@ -361,6 +388,49 @@ mod tests {
         let mut d = RefreshDecider::new();
         assert_eq!(d.decide(0, content(), Some(AREA)), RefreshAction::Full);
         (d, 0)
+    }
+
+    #[test]
+    fn interactive_minor_change_bypasses_the_time_throttle() {
+        let (mut d, _) = primed();
+        // A passive minor change well inside the throttle window is deferred...
+        assert_eq!(
+            d.decide(1, minor(), Some(AREA)),
+            RefreshAction::None,
+            "a passive minor change must wait for the throttle"
+        );
+        // ...but a user-initiated (navigation) minor change commits immediately.
+        assert_eq!(
+            d.decide(2, interactive(), Some(AREA)),
+            RefreshAction::Partial(AREA),
+            "a navigation move must refresh at once, not wait out MIN_PARTIAL_INTERVAL_MS"
+        );
+    }
+
+    #[test]
+    fn interactive_changes_still_respect_the_ghosting_cap() {
+        let (mut d, mut t) = primed();
+        // Rapid navigation (every step inside the throttle window): each commits a
+        // partial until the ghosting cap, then one pays for a full refresh — bounded,
+        // never unbounded partials, and never deferred to `None`.
+        let mut fulls = 0u32;
+        let mut partials = 0u32;
+        for _ in 0..(MAX_PARTIALS_BEFORE_FULL + 2) {
+            t += 1;
+            match d.decide(t, interactive(), Some(AREA)) {
+                RefreshAction::Partial(_) => partials += 1,
+                RefreshAction::Full => fulls += 1,
+                RefreshAction::None => panic!("an interactive change must always commit"),
+            }
+        }
+        assert!(
+            fulls >= 1,
+            "the ghosting cap must force a full refresh during sustained scrolling"
+        );
+        assert!(
+            partials >= MAX_PARTIALS_BEFORE_FULL,
+            "navigation commits immediate partials up to the cap"
+        );
     }
 
     // --- the roster's gate ----------------------------------------------

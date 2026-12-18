@@ -521,3 +521,49 @@ fn dirty_rect_maps_to_partial_area_scenario() {
          bounds {panel:?}"
     );
 }
+
+/// Navigating a list (moving the selection) must refresh **immediately** as a
+/// partial: a cursor move is an interactive change, so it bypasses the
+/// passive-update throttle. Proven end-to-end through the real `SimDisplay`
+/// (which, unlike the stub, consumes the pixel stream so the dirty tracker yields
+/// a region) — the responsiveness half of "scroll the library".
+#[test]
+fn navigating_a_list_commits_an_immediate_partial() {
+    on_worker(navigating_a_list_scenario);
+}
+
+fn navigating_a_list_scenario() {
+    // The scripted press is parked at `u64::MAX` so it never fires — this test
+    // drives the cursor directly via `move_selection`, not through input.
+    let mut app = app_with(SimControls::new([(u64::MAX, InputEvent::Press)]));
+    let lib = dap_core::library::FixtureLibrary;
+
+    // Warm up so the track title settles (the opening tick auto-loads track 0),
+    // then land on the Albums list.
+    app.tick(0);
+    app.set_screen(dap_core::nav::Screen::Albums);
+
+    // Baseline: the first render on this screen is a full commit.
+    assert_eq!(
+        app.render(100, &lib).expect("render must succeed"),
+        RefreshAction::Full,
+        "the first frame on a screen is committed fully"
+    );
+    assert_eq!(app.ui_count(), 7, "FixtureLibrary has 7 albums");
+
+    // Move the selection, then render well inside the 10 s throttle window: it must
+    // STILL commit, as a flash-free partial, because navigation is interactive.
+    assert!(app.move_selection(1, false), "the cursor must advance");
+    let action = app.render(200, &lib).expect("render must succeed");
+    assert!(
+        matches!(action, RefreshAction::Partial(_)),
+        "a navigation step must commit immediately as a partial, got {action:?}"
+    );
+
+    // Nothing moved since, so the identical frame is not re-committed.
+    assert_eq!(
+        app.render(300, &lib).expect("render must succeed"),
+        RefreshAction::None,
+        "an unchanged frame must not be re-committed"
+    );
+}
