@@ -4,6 +4,8 @@
 //! [`crate::app::App::render`] drives these from the [`crate::nav::Nav`] state:
 //! [`menu`] (the sidebar), [`now_playing`], and (later) the per-axis browse lists.
 
+pub mod browse;
+pub mod header;
 pub mod health;
 pub mod loading;
 pub mod menu;

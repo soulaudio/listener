@@ -15,8 +15,9 @@ use std::path::PathBuf;
 use embedded_graphics::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics::prelude::*;
 
-use dap_core::i18n::{self, Lang};
+use dap_core::i18n::{self, Lang, Msg};
 use dap_core::nav::Screen;
+use dap_core::screens::browse::{self, BrowseView};
 use dap_core::screens::health::{self, HealthView};
 use dap_core::screens::loading;
 use dap_core::screens::menu::{self, MenuView};
@@ -87,15 +88,23 @@ impl DrawTarget for Fb {
 enum Shot {
     Loading,
     Menu,
+    Albums,
+    Artists,
+    Playlists,
+    Tracks,
     NowPlaying,
     HealthFailed,
     HealthDegraded,
 }
 
 impl Shot {
-    const ALL: [Shot; 5] = [
+    const ALL: [Shot; 9] = [
         Shot::Loading,
         Shot::Menu,
+        Shot::Albums,
+        Shot::Artists,
+        Shot::Playlists,
+        Shot::Tracks,
         Shot::NowPlaying,
         Shot::HealthFailed,
         Shot::HealthDegraded,
@@ -105,6 +114,10 @@ impl Shot {
         match self {
             Shot::Loading => "Loading",
             Shot::Menu => "Menu / sidebar",
+            Shot::Albums => "Browse — Albums",
+            Shot::Artists => "Browse — Artists",
+            Shot::Playlists => "Browse — Playlists",
+            Shot::Tracks => "Browse — Tracks",
             Shot::NowPlaying => "Now Playing",
             Shot::HealthFailed => "Healthcheck — failed",
             Shot::HealthDegraded => "Healthcheck — degraded",
@@ -116,6 +129,10 @@ impl Shot {
         match self {
             Shot::Loading => "loading",
             Shot::Menu => "menu",
+            Shot::Albums => "albums",
+            Shot::Artists => "artists",
+            Shot::Playlists => "playlists",
+            Shot::Tracks => "tracks",
             Shot::NowPlaying => "now_playing",
             Shot::HealthFailed => "health_failed",
             Shot::HealthDegraded => "health_degraded",
@@ -133,8 +150,70 @@ impl Shot {
                     active_tab: Screen::Albums,
                     now_playing: "Golden Hour",
                     playing: true,
+                    time: "14:30",
+                    battery_permille: 820,
                 };
                 menu::render(&mut d, &view).expect("menu render");
+            }
+            Shot::Albums => {
+                let view = BrowseView {
+                    heading: Msg::Albums,
+                    items: &[
+                        "Golden Hour",
+                        "Random Access Memories",
+                        "In Rainbows",
+                        "Discovery",
+                        "OK Computer",
+                        "Currents",
+                    ],
+                    selected: 1,
+                };
+                browse::render(&mut d, &view).expect("browse render");
+            }
+            Shot::Artists => {
+                let view = BrowseView {
+                    heading: Msg::Artists,
+                    items: &[
+                        "Daft Punk",
+                        "Radiohead",
+                        "Tame Impala",
+                        "Kavinsky",
+                        "Boards of Canada",
+                        "Aphex Twin",
+                    ],
+                    selected: 0,
+                };
+                browse::render(&mut d, &view).expect("browse render");
+            }
+            Shot::Playlists => {
+                let view = BrowseView {
+                    heading: Msg::Playlists,
+                    items: &[
+                        "Focus",
+                        "Evening",
+                        "Workout",
+                        "Roadtrip",
+                        "Chill",
+                        "Favorites",
+                    ],
+                    selected: 2,
+                };
+                browse::render(&mut d, &view).expect("browse render");
+            }
+            Shot::Tracks => {
+                let view = BrowseView {
+                    heading: Msg::Tracks,
+                    items: &[
+                        "Golden Hour",
+                        "Get Lucky",
+                        "Nightcall",
+                        "Weird Fishes",
+                        "Instant Crush",
+                        "The Less I Know the Better",
+                    ],
+                    selected: 3,
+                };
+                browse::render(&mut d, &view).expect("browse render");
             }
             Shot::NowPlaying => {
                 let view = NowPlayingView {
@@ -144,6 +223,7 @@ impl Shot {
                     volume: 0.60,
                     battery_permille: 820,
                     playing: true,
+                    time: "14:30",
                 };
                 now_playing::render(&mut d, &view).expect("now_playing render");
             }
@@ -192,10 +272,9 @@ fn main() {
             let png = out.with_file_name(format!("{}_{code}.png", shot.slug()));
             let _ = fb.to_gray_image().save(&png);
             cards.push_str(&format!(
-                "<figure class=\"card\">\
-                   <div class=\"panel\"><img alt=\"{title} ({label})\" src=\"{uri}\"></div>\
-                   <figcaption><span class=\"name\">{title}</span>\
-                     <span class=\"lang\">{code}</span></figcaption>\
+                "<figure>\
+                   <img alt=\"{title} ({label})\" src=\"{uri}\">\
+                   <figcaption>{title} <span class=\"lang\">{code}</span></figcaption>\
                  </figure>",
                 title = shot.title(),
                 label = label,
@@ -225,29 +304,25 @@ fn page(cards: &str) -> String {
     )
 }
 
-/// Page styles: responsive card grid, light/dark aware, each panel framed like the device.
+/// Page styles: a plain responsive grid — each cell is just the image with its
+/// caption underneath, no card chrome. Light/dark aware.
 const CSS: &str = "
-:root,:root[data-theme=light]{--bg:#f4f5f7;--fg:#1a1c20;--muted:#6b7280;--card:#fff;--line:#e3e6ea;--bezel:#2a2d33;}
-@media (prefers-color-scheme:dark){:root{--bg:#121316;--fg:#e8eaed;--muted:#9aa0a8;--card:#1c1e22;--line:#2c2f35;--bezel:#000;}}
-:root[data-theme=dark]{--bg:#121316;--fg:#e8eaed;--muted:#9aa0a8;--card:#1c1e22;--line:#2c2f35;--bezel:#000;}
+:root,:root[data-theme=light]{--bg:#e9ebee;--fg:#1a1c20;--muted:#6b7280;--line:#d7dade;}
+@media (prefers-color-scheme:dark){:root{--bg:#121316;--fg:#e8eaed;--muted:#9aa0a8;--line:#2c2f35;}}
+:root[data-theme=dark]{--bg:#121316;--fg:#e8eaed;--muted:#9aa0a8;--line:#2c2f35;}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 header,footer{padding:24px clamp(16px,4vw,40px)}
 header h1{margin:0 0 6px;font-size:clamp(20px,3vw,28px);letter-spacing:-.02em}
 header p{margin:0;color:var(--muted);max-width:60ch}
 footer{color:var(--muted);border-top:1px solid var(--line);margin-top:16px}
-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:var(--line);padding:1px 5px;border-radius:5px}
-.grid{display:grid;gap:clamp(16px,2.5vw,28px);padding:8px clamp(16px,4vw,40px) 8px;
-  grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
-.card{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;
-  display:flex;flex-direction:column;gap:12px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
-.panel{background:var(--bezel);border-radius:14px;padding:10px;display:flex;justify-content:center}
-.panel img{width:100%;max-width:280px;height:auto;image-rendering:pixelated;
-  border-radius:4px;background:#fff;aspect-ratio:280/480}
-figcaption{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.name{font-weight:600}
-.lang{color:var(--muted);text-transform:uppercase;font-size:.72em;letter-spacing:.06em;
-  border:1px solid var(--line);border-radius:999px;padding:2px 8px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}
+.grid{display:grid;gap:clamp(20px,3vw,34px);padding:8px clamp(16px,4vw,40px) 24px;
+  grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+figure{margin:0;display:flex;flex-direction:column;gap:8px}
+img{width:100%;max-width:280px;height:auto;image-rendering:pixelated;aspect-ratio:280/480}
+figcaption{color:var(--fg);font-size:.92em}
+figcaption .lang{color:var(--muted);text-transform:uppercase;font-size:.85em;letter-spacing:.04em}
 ";
 
 /// Minimal base64 (standard alphabet, padded) — avoids a dependency for one call site.

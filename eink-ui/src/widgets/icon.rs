@@ -4,7 +4,9 @@
 use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::Point;
 use embedded_graphics::pixelcolor::Gray4;
-use embedded_graphics::primitives::{Primitive, PrimitiveStyleBuilder, Rectangle, Triangle};
+use embedded_graphics::primitives::{
+    Circle, Line, Primitive, PrimitiveStyleBuilder, Rectangle, Triangle,
+};
 use embedded_graphics::Drawable;
 
 use crate::theme::{Role, Theme};
@@ -24,6 +26,14 @@ pub enum Glyph {
     Next,
     /// A leading bar against a left-pointing triangle (⏮).
     Prev,
+    /// A 2×2 grid of squares — the "grid / tile view" action.
+    Grid,
+    /// Descending horizontal lines — the "sort / filter" action.
+    Sort,
+    /// A magnifier — the "search" action.
+    Search,
+    /// Two crossing arrows — the "shuffle" action.
+    Shuffle,
 }
 
 /// A fixed-size square icon rendering one of the built-in [`Glyph`]s in a
@@ -89,6 +99,10 @@ impl Widget for Icon {
         let fill = PrimitiveStyleBuilder::new()
             .fill_color(theme.color(self.role))
             .build();
+        let stroke = PrimitiveStyleBuilder::new()
+            .stroke_color(theme.color(self.role))
+            .stroke_width((rect.size.height / 8).max(1))
+            .build();
         let (x0, y0, x1, y1) = corners(rect);
         let w = rect.size.width;
         let h = rect.size.height;
@@ -139,6 +153,71 @@ impl Widget for Icon {
                     Point::new(x1, y0),
                     Point::new(x1, y1),
                     Point::new(tri_x0, ymid),
+                )
+                .into_styled(fill)
+                .draw(target)?;
+            }
+            Glyph::Grid => {
+                // Four filled squares in a 2×2 arrangement with a small gap.
+                let gap = (w / 8).max(1);
+                let sq = (w.saturating_sub(gap) / 2).max(1);
+                let sq_h = (h.saturating_sub(gap) / 2).max(1);
+                for (dx, dy) in [
+                    (0, 0),
+                    (sq + gap, 0),
+                    (0, sq_h + gap),
+                    (sq + gap, sq_h + gap),
+                ] {
+                    Rectangle::new(
+                        Point::new(x0 + dx as i32, y0 + dy as i32),
+                        Size::new(sq, sq_h).to_eg(),
+                    )
+                    .into_styled(fill)
+                    .draw(target)?;
+                }
+            }
+            Glyph::Sort => {
+                // Three left-aligned lines of descending length.
+                let step = (h / 3).max(1);
+                for (i, len) in [w, w * 2 / 3, w / 3].into_iter().enumerate() {
+                    let ly = y0 + (i as u32 * step + step / 2) as i32;
+                    Line::new(Point::new(x0, ly), Point::new(x0 + len as i32, ly))
+                        .into_styled(stroke)
+                        .draw(target)?;
+                }
+            }
+            Glyph::Search => {
+                // A ring plus a diagonal handle to the bottom-right corner.
+                let d = (w * 3 / 5).max(2);
+                Circle::new(Point::new(x0, y0), d)
+                    .into_styled(stroke)
+                    .draw(target)?;
+                let hx = x0 + d as i32 - d as i32 / 4;
+                let hy = y0 + d as i32 - d as i32 / 4;
+                Line::new(Point::new(hx, hy), Point::new(x1, y1))
+                    .into_styled(stroke)
+                    .draw(target)?;
+            }
+            Glyph::Shuffle => {
+                // Two crossing diagonals with arrowheads on the right.
+                Line::new(Point::new(x0, y0), Point::new(x1, y1))
+                    .into_styled(stroke)
+                    .draw(target)?;
+                Line::new(Point::new(x0, y1), Point::new(x1, y0))
+                    .into_styled(stroke)
+                    .draw(target)?;
+                let a = (w / 4).max(2) as i32;
+                Triangle::new(
+                    Point::new(x1, y1),
+                    Point::new(x1 - a, y1),
+                    Point::new(x1, y1 - a),
+                )
+                .into_styled(fill)
+                .draw(target)?;
+                Triangle::new(
+                    Point::new(x1, y0),
+                    Point::new(x1 - a, y0),
+                    Point::new(x1, y0 + a),
                 )
                 .into_styled(fill)
                 .draw(target)?;
