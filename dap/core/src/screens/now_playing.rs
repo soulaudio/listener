@@ -101,6 +101,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
         // Volume (battery moved to the status bar).
         Text::new(&vol_buf).scale(TextScale::Caption),
     ))
+    .align(eink_ui::Align::Stretch)
     .padding(eink_ui::Space::Lg)
     .gap(eink_ui::Space::Lg);
 

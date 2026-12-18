@@ -115,6 +115,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
         .gap(eink_ui::Space::Sm)
         .align(eink_ui::Align::Center),
     ))
+    .align(eink_ui::Align::Stretch)
     .padding(Space::Md)
     .gap(Space::Md);
 
