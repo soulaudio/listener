@@ -11,6 +11,7 @@
 //! where substituting adapters is the point.
 
 use dap_core::app::{App, AppConfig};
+use dap_core::diagnostics::Code;
 use dap_core::obs::Health;
 use dap_core::stub::{StubControls, StubDisplay, StubPower, StubSink, StubStorage};
 
@@ -40,8 +41,8 @@ fn run_doctor_passes_units_but_fails_storage_integration_on_stub_media() {
         .iter()
         .find(|(name, _)| *name == "storage->decode")
         .map(|(_, hh)| hh);
-    assert_eq!(integ, Some(Health::Failed("open(0) failed")));
-    assert_eq!(h.worst(), Health::Failed("open(0) failed"));
+    assert_eq!(integ, Some(Health::Failed(Code::DecodeOpenFailed)));
+    assert_eq!(h.worst(), Health::Failed(Code::DecodeOpenFailed));
 
     // The live rollup (cached `last()`, no I/O) shows every unit Ok.
     let live = app.system_health();

@@ -149,14 +149,14 @@ impl Shot {
             }
             Shot::HealthFailed => {
                 let view = HealthView {
-                    code: "E-STORAGE-02",
+                    code: "E-STO-01",
                     failed: true,
                 };
                 health::render(&mut d, &view).expect("health render");
             }
             Shot::HealthDegraded => {
                 let view = HealthView {
-                    code: "E-DISPLAY-01",
+                    code: "E-DEC-03",
                     failed: false,
                 };
                 health::render(&mut d, &view).expect("health render");

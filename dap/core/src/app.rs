@@ -520,10 +520,10 @@ where
         let integ = match self.player.storage_mut().open(0) {
             Ok(mut src) => match probe_fill_buf(&mut src) {
                 Ok(true) => Health::Ok,
-                Ok(false) => Health::Degraded("empty read"),
-                Err(()) => Health::Failed("read failed"),
+                Ok(false) => Health::fault(crate::diagnostics::Code::DecodeEmptyRead),
+                Err(()) => Health::fault(crate::diagnostics::Code::DecodeReadFailed),
             },
-            Err(_) => Health::Failed("open(0) failed"),
+            Err(_) => Health::fault(crate::diagnostics::Code::DecodeOpenFailed),
         };
         crate::obs::info!("[doctor] integ storage->decode: {=u8}", integ.rank());
         sys.push("storage->decode", integ);
