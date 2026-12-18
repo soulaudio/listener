@@ -85,7 +85,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
             Battery::new(view.battery_permille),
         ))
         .gap(eink_ui::Space::Sm)
-        .align(eink_ui::Align::Center),
+        .align(eink_ui::Align::Start),
         // Header: play/pause icon beside the title.
         row((
             Icon::new(glyph, 40),

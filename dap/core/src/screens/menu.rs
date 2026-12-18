@@ -105,7 +105,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
             Battery::new(view.battery_permille),
         ))
         .gap(Space::Sm)
-        .align(eink_ui::Align::Center),
+        .align(eink_ui::Align::Start),
         menu,
         Spacer::new(), // push the now-playing strip to the bottom
         row((

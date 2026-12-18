@@ -15,8 +15,9 @@ use crate::widget::{Constraints, DrawError, Size, Widget};
 const BODY_W: u32 = 22;
 const BODY_H: u32 = 11;
 const NUB_W: u32 = 2;
-/// Inset of the fill from the body outline, so the two never touch.
-const PAD: u32 = 2;
+/// Inset of the fill from the body outline — just clears the 1px stroke, so the
+/// fill reads as flush (no negative-space gap).
+const PAD: u32 = 1;
 
 /// A battery charge indicator. Level is per-mille (`0..=1000`, clamped), drawn as a
 /// proportional fill inside an outlined body — crisp at the fixed status-bar size.
