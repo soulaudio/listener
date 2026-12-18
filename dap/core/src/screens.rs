@@ -7,6 +7,7 @@
 pub mod browse;
 pub mod header;
 pub mod health;
+pub mod home;
 pub mod loading;
 pub mod menu;
 pub mod now_playing;

@@ -17,11 +17,10 @@ use embedded_graphics::prelude::*;
 
 use dap_core::i18n::{self, Lang};
 use dap_core::library::{Axis, FixtureLibrary};
-use dap_core::nav::Screen;
 use dap_core::screens::browse::{self, BrowseView};
 use dap_core::screens::health::{self, HealthView};
+use dap_core::screens::home::{self, HomeView};
 use dap_core::screens::loading;
-use dap_core::screens::menu::{self, MenuView};
 use dap_core::screens::now_playing::{self, NowPlayingView};
 
 /// Real Waveshare 3.7" panel geometry (matches `board-h7a3`'s `display::{W,H}`).
@@ -88,7 +87,7 @@ impl DrawTarget for Fb {
 #[derive(Clone, Copy)]
 enum Shot {
     Loading,
-    Menu,
+    Home,
     Albums,
     Songs,
     Artists,
@@ -102,7 +101,7 @@ enum Shot {
 impl Shot {
     const ALL: [Shot; 10] = [
         Shot::Loading,
-        Shot::Menu,
+        Shot::Home,
         Shot::Albums,
         Shot::Songs,
         Shot::Artists,
@@ -116,7 +115,7 @@ impl Shot {
     fn title(self) -> &'static str {
         match self {
             Shot::Loading => "Loading",
-            Shot::Menu => "Menu / sidebar",
+            Shot::Home => "Home",
             Shot::Albums => "Albums",
             Shot::Songs => "Songs",
             Shot::Artists => "Artists",
@@ -132,7 +131,7 @@ impl Shot {
     fn slug(self) -> &'static str {
         match self {
             Shot::Loading => "loading",
-            Shot::Menu => "menu",
+            Shot::Home => "home",
             Shot::Albums => "albums",
             Shot::Songs => "songs",
             Shot::Artists => "artists",
@@ -150,16 +149,17 @@ impl Shot {
         let lib = FixtureLibrary;
         match self {
             Shot::Loading => loading::render(&mut d).expect("loading render"),
-            Shot::Menu => {
-                let view = MenuView {
-                    selected: 1,
-                    active_tab: Screen::Albums,
-                    now_playing: "Golden Hour",
-                    playing: true,
-                    time: "14:30",
+            Shot::Home => {
+                let view = HomeView {
+                    time: "12:47 AM",
                     battery_permille: 820,
+                    playing: true,
+                    track_title: "Alpaca Mountain",
+                    album: "The Rabbit That Hunts Tigers",
+                    artist: "Yin Yin",
+                    selected: 0,
                 };
-                menu::render(&mut d, &view).expect("menu render");
+                home::render(&mut d, &view).expect("home render");
             }
             Shot::Albums => {
                 browse::render(
