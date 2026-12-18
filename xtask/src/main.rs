@@ -30,6 +30,7 @@
 mod bench;
 mod commit_msg;
 mod doctor;
+mod gallery;
 mod gate;
 mod gen_logo;
 mod hardware;
@@ -104,6 +105,14 @@ enum Commands {
         #[arg(long)]
         check: bool,
     },
+    /// Render every DAP screen with sample data to a self-contained HTML gallery
+    /// (default `dap/target/gallery/`), for browser review with no hardware.
+    /// `--open` launches it in the default browser.
+    Gallery {
+        /// An output path (relative to `dap/`) and/or `--open`.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -119,5 +128,6 @@ fn main() -> Result<()> {
         Commands::Bench { selftest, compare } => bench::run(bench::BenchArgs { selftest, compare }),
         Commands::Memory { frames } => memory::run(memory::MemoryArgs { frames }),
         Commands::GenLogo { check } => gen_logo::run(gen_logo::GenLogoArgs { check }),
+        Commands::Gallery { args } => gallery::run(args),
     }
 }
