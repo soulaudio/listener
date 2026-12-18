@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use embedded_graphics::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics::prelude::*;
 
-use dap_core::i18n::{self, Lang};
+use dap_core::i18n;
 use dap_core::library::{Axis, FixtureLibrary};
 use dap_core::screens::browse::{self, BrowseView};
 use dap_core::screens::grid::{self, GridView};
@@ -259,10 +259,6 @@ impl Shot {
     }
 }
 
-/// The languages to render. English only for now; `de`/`es` land with the
-/// Latin-1 font switch (see the gallery notes).
-const LANGS: [(Lang, &str, &str); 1] = [(Lang::En, "en", "English")];
-
 fn main() {
     let out = std::env::args()
         .skip(1)
@@ -276,8 +272,10 @@ fn main() {
     }
 
     let mut cards = String::new();
-    for (lang, code, label) in LANGS {
+    for &lang in i18n::ALL_LANGS {
         i18n::set_lang(lang);
+        let code = lang.code();
+        let label = lang.label();
         for shot in Shot::ALL {
             let fb = shot.render();
             let uri = fb.to_data_uri();
