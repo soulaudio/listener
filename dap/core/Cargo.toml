@@ -25,6 +25,14 @@ defmt = { version = "1", optional = true }
 # default-features = false set at the workspace level (dap/Cargo.toml).
 soul-audio-core = { workspace = true }
 soul-audio-engine = { workspace = true }
+# On-SD `.soulidx` catalog read path (src/sd_library.rs). no_std, no-alloc
+# default surface; re-exports IndexReader/CachedSource/Repository. Transitively
+# pulls soul-audio-core/-index with their empty default features, so feature
+# unification preserves the embedded-profile core pin — the thumbv7em build
+# stays no_std + no-alloc.
+soul-audio-repository = { workspace = true }
+# The Catalog port + BrowseAxis + record shapes SdLibrary reads through.
+soul-audio-catalog = { workspace = true }
 # Bounded (no-alloc) collections for PowerService::poll's returned event set.
 # no_std-first by design; already resolved in this workspace's Cargo.lock as
 # a transitive dep of board-h7a3's embassy-stm32 (hardware feature).
@@ -42,3 +50,11 @@ eink-specs = { workspace = true }
 # `Gray4`/`DrawTarget`/`Rectangle` in this crate's `display` port are the exact
 # same types.
 embedded-graphics = "0.8.1"
+
+[dev-dependencies]
+# Host-only: the std baker behind the index crate's `build` feature lets the
+# `sd_library` tests mint a tiny `.soulidx` fixture (CatalogInput -> write_index
+# -> bytes), wrap it in a SliceSource, and read it back through SdLibrary. The
+# `build` feature pulls std/artbake and is NEVER part of the thumbv7em build
+# (dev-dependencies are not compiled for `cargo build`).
+soul-audio-index = { workspace = true, features = ["build"] }

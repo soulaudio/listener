@@ -23,5 +23,6 @@ pub mod obs;
 pub mod ports;
 pub mod power;
 pub mod screens;
+pub mod sd_library;
 #[cfg(feature = "stub")]
 pub mod stub;
