@@ -5,6 +5,7 @@
 //! [`menu`] (the sidebar), [`now_playing`], and (later) the per-axis browse lists.
 
 pub mod browse;
+pub mod grid;
 pub mod header;
 pub mod health;
 pub mod home;

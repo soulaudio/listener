@@ -4,6 +4,7 @@
 //! [`col`]) and [`Stack`]. The browse primitive: [`List`]. An `alloc`-gated
 //! owned-text `Label` follows in a later phase.
 
+mod avatar;
 mod battery;
 mod button;
 mod container;
@@ -18,6 +19,7 @@ mod spacer;
 mod stack;
 mod text;
 
+pub use avatar::Avatar;
 pub use battery::Battery;
 pub use button::Button;
 pub use container::Container;

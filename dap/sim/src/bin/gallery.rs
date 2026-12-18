@@ -18,6 +18,7 @@ use embedded_graphics::prelude::*;
 use dap_core::i18n::{self, Lang};
 use dap_core::library::{Axis, FixtureLibrary};
 use dap_core::screens::browse::{self, BrowseView};
+use dap_core::screens::grid::{self, GridView};
 use dap_core::screens::health::{self, HealthView};
 use dap_core::screens::home::{self, HomeView};
 use dap_core::screens::loading;
@@ -186,16 +187,16 @@ impl Shot {
                 .expect("browse render");
             }
             Shot::Artists => {
-                browse::render(
+                grid::render(
                     &mut d,
-                    &BrowseView {
+                    &GridView {
                         axis: Axis::Artists,
                         library: &lib,
-                        selected: 0,
+                        selected: 1,
                         scroll: 0,
                     },
                 )
-                .expect("browse render");
+                .expect("grid render");
             }
             Shot::Playlists => {
                 browse::render(
@@ -210,16 +211,16 @@ impl Shot {
                 .expect("browse render");
             }
             Shot::Genres => {
-                browse::render(
+                grid::render(
                     &mut d,
-                    &BrowseView {
+                    &GridView {
                         axis: Axis::Genres,
                         library: &lib,
-                        selected: 3,
+                        selected: 1,
                         scroll: 0,
                     },
                 )
-                .expect("browse render");
+                .expect("grid render");
             }
             Shot::NowPlaying => {
                 let view = NowPlayingView {

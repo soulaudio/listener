@@ -13,7 +13,7 @@
 //! pipeline lands.)
 
 use eink_ui::{
-    col, row, Align, Dot, Flex, List, Role, Space, Spacer, Text, TextScale, Theme, Widget,
+    col, row, Align, Cover, Dot, Flex, List, Role, Space, Spacer, Text, TextScale, Theme, Widget,
 };
 use embedded_graphics::prelude::*;
 use heapless::Vec;
@@ -22,9 +22,12 @@ use crate::display::{DisplayError, Gray4};
 use crate::i18n;
 use crate::library::{Axis, Library};
 
-/// Rows materialized at once (the visible window). A 280×480 panel fits ~10
-/// two-line rows under the header; the rest are reached by scrolling `scroll`.
-pub const WINDOW: usize = 10;
+/// Rows materialized at once (the visible window). A 280×480 panel fits ~8
+/// thumbnail rows under the header; the rest are reached by scrolling `scroll`.
+pub const WINDOW: usize = 8;
+
+/// Browse-row cover thumbnail size, pixels.
+const THUMB_PX: u32 = 40;
 
 /// Everything [`render`] needs to draw one browse page. The data comes from a
 /// [`Library`] keyed by [`Axis`] — not a baked slice — so the same view drives
@@ -40,9 +43,10 @@ pub struct BrowseView<'a, L: Library> {
     pub scroll: usize,
 }
 
-/// A list row: a two-line name/detail block, a spacer, and a trailing selection
-/// [`Dot`] (filled for the selected row), matching the reference.
-type RowWidget<'a> = Flex<(Flex<(Text<'a>, Text<'a>)>, Spacer, Dot)>;
+/// A list row: a cover thumbnail, a two-line name/detail block, a spacer, and a
+/// trailing selection [`Dot`] (filled for the selected row), matching the
+/// reference.
+type RowWidget<'a> = Flex<(Cover, Flex<(Text<'a>, Text<'a>)>, Spacer, Dot)>;
 
 /// Draw `view` onto `d`: the content header over the virtualized item window.
 ///
@@ -65,6 +69,7 @@ where
             break;
         };
         let item = row((
+            Cover::new(THUMB_PX),
             col((
                 Text::new(r.name).scale(TextScale::Body),
                 Text::new(r.detail.unwrap_or(""))
@@ -75,6 +80,7 @@ where
             Spacer::new(),
             Dot::new(idx == view.selected),
         ))
+        .gap(Space::Sm)
         .align(Align::Center);
         let _ = rows.push(item);
     }
