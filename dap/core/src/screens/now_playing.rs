@@ -11,9 +11,7 @@
 
 use core::fmt::Write as _;
 
-use eink_ui::{
-    col, row, Battery, Glyph, Icon, ProgressBar, Role, Spacer, Text, TextScale, Theme, Widget,
-};
+use eink_ui::{col, row, Glyph, Icon, ProgressBar, Role, Text, TextScale, Theme, Widget};
 use embedded_graphics::prelude::*;
 use heapless::String;
 
@@ -76,16 +74,8 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
     let _ = write!(vol_buf, "VOL {vol_pct:>3}%");
 
     let screen = col((
-        // Status bar: clock + battery indicator, pushed to the right.
-        row((
-            Spacer::new(),
-            Text::new(view.time)
-                .scale(TextScale::Caption)
-                .role(Role::Muted),
-            Battery::new(view.battery_permille).role(Role::Muted),
-        ))
-        .gap(eink_ui::Space::Sm)
-        .align(eink_ui::Align::Start),
+        // The shared status-bar header (identical on every content screen).
+        super::header::status_bar(view.time, view.battery_permille),
         // Header: play/pause icon beside the title.
         row((
             Icon::new(glyph, 40),

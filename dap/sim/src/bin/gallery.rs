@@ -15,8 +15,9 @@ use std::path::PathBuf;
 use embedded_graphics::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics::prelude::*;
 
-use dap_core::i18n::{self, Lang};
+use dap_core::i18n::{self, Lang, Msg};
 use dap_core::nav::Screen;
+use dap_core::screens::browse::{self, BrowseView};
 use dap_core::screens::health::{self, HealthView};
 use dap_core::screens::loading;
 use dap_core::screens::menu::{self, MenuView};
@@ -87,15 +88,23 @@ impl DrawTarget for Fb {
 enum Shot {
     Loading,
     Menu,
+    Albums,
+    Artists,
+    Playlists,
+    Tracks,
     NowPlaying,
     HealthFailed,
     HealthDegraded,
 }
 
 impl Shot {
-    const ALL: [Shot; 5] = [
+    const ALL: [Shot; 9] = [
         Shot::Loading,
         Shot::Menu,
+        Shot::Albums,
+        Shot::Artists,
+        Shot::Playlists,
+        Shot::Tracks,
         Shot::NowPlaying,
         Shot::HealthFailed,
         Shot::HealthDegraded,
@@ -105,6 +114,10 @@ impl Shot {
         match self {
             Shot::Loading => "Loading",
             Shot::Menu => "Menu / sidebar",
+            Shot::Albums => "Browse — Albums",
+            Shot::Artists => "Browse — Artists",
+            Shot::Playlists => "Browse — Playlists",
+            Shot::Tracks => "Browse — Tracks",
             Shot::NowPlaying => "Now Playing",
             Shot::HealthFailed => "Healthcheck — failed",
             Shot::HealthDegraded => "Healthcheck — degraded",
@@ -116,6 +129,10 @@ impl Shot {
         match self {
             Shot::Loading => "loading",
             Shot::Menu => "menu",
+            Shot::Albums => "albums",
+            Shot::Artists => "artists",
+            Shot::Playlists => "playlists",
+            Shot::Tracks => "tracks",
             Shot::NowPlaying => "now_playing",
             Shot::HealthFailed => "health_failed",
             Shot::HealthDegraded => "health_degraded",
@@ -137,6 +154,74 @@ impl Shot {
                     battery_permille: 820,
                 };
                 menu::render(&mut d, &view).expect("menu render");
+            }
+            Shot::Albums => {
+                let view = BrowseView {
+                    time: "14:30",
+                    battery_permille: 820,
+                    heading: Msg::Albums,
+                    items: &[
+                        "Golden Hour",
+                        "Random Access Memories",
+                        "In Rainbows",
+                        "Discovery",
+                        "OK Computer",
+                        "Currents",
+                    ],
+                    selected: 1,
+                };
+                browse::render(&mut d, &view).expect("browse render");
+            }
+            Shot::Artists => {
+                let view = BrowseView {
+                    time: "14:30",
+                    battery_permille: 820,
+                    heading: Msg::Artists,
+                    items: &[
+                        "Daft Punk",
+                        "Radiohead",
+                        "Tame Impala",
+                        "Kavinsky",
+                        "Boards of Canada",
+                        "Aphex Twin",
+                    ],
+                    selected: 0,
+                };
+                browse::render(&mut d, &view).expect("browse render");
+            }
+            Shot::Playlists => {
+                let view = BrowseView {
+                    time: "14:30",
+                    battery_permille: 820,
+                    heading: Msg::Playlists,
+                    items: &[
+                        "Focus",
+                        "Evening",
+                        "Workout",
+                        "Roadtrip",
+                        "Chill",
+                        "Favorites",
+                    ],
+                    selected: 2,
+                };
+                browse::render(&mut d, &view).expect("browse render");
+            }
+            Shot::Tracks => {
+                let view = BrowseView {
+                    time: "14:30",
+                    battery_permille: 820,
+                    heading: Msg::Tracks,
+                    items: &[
+                        "Golden Hour",
+                        "Get Lucky",
+                        "Nightcall",
+                        "Weird Fishes",
+                        "Instant Crush",
+                        "The Less I Know the Better",
+                    ],
+                    selected: 3,
+                };
+                browse::render(&mut d, &view).expect("browse render");
             }
             Shot::NowPlaying => {
                 let view = NowPlayingView {
