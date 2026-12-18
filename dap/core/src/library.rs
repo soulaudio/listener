@@ -75,6 +75,17 @@ pub trait Library {
     fn is_empty(&self, axis: Axis) -> bool {
         self.count(axis) == 0
     }
+
+    /// `Gray4` cover-art bytes for `(axis, index)` scaled to `px`×`px`, or `None`
+    /// when there is no artwork (the default — screens then draw a placeholder).
+    ///
+    /// The bytes are an `embedded-graphics`
+    /// [`ImageRaw`](embedded_graphics::image::ImageRaw)`<Gray4>`: `px` pixels wide,
+    /// 4 bpp (2 px/byte, high nibble left). On the device these resolve against
+    /// the SD art index; in the sim, against the host cover pipeline.
+    fn cover(&self, _axis: Axis, _index: usize, _px: u32) -> Option<&[u8]> {
+        None
+    }
 }
 
 /// An in-memory sample library for the sim/gallery and tests — a stand-in until

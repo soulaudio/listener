@@ -16,6 +16,7 @@ fn now_playing_renders_non_blank_and_dumps_png() {
         title: "Golden Hour",
         album: "Scenery",
         artist: "Ryo Fukui",
+        cover: None,
         elapsed_s: 73,
         total_s: 212,
     };

@@ -6,12 +6,14 @@
 mod battery;
 mod controls;
 mod display;
+pub mod real_library;
 mod sink;
 mod storage;
 
 pub use battery::{BatteryKeyframe, SimBattery};
 pub use controls::SimControls;
 pub use display::SimDisplay;
+pub use real_library::RealLibrary;
 pub use sink::SimSink;
 pub use storage::{FileSource, SimStorage, SimStorageError};
 

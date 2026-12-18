@@ -31,10 +31,10 @@ const COLS: u32 = 2;
 const NAME_H: u32 = 14;
 
 /// Everything [`render`] needs to draw one grid page (Artists or Genres).
-pub struct GridView<'a, L: Library> {
+pub struct GridView<'a, L: Library + ?Sized> {
     /// Which axis — [`Axis::Artists`] (rings) or [`Axis::Genres`] (filled discs).
     pub axis: Axis,
-    /// The library to read tiles from.
+    /// The library to read tiles from (sized or a `&dyn Library`).
     pub library: &'a L,
     /// Selected tile index, absolute within the axis.
     pub selected: usize,
@@ -50,7 +50,7 @@ pub struct GridView<'a, L: Library> {
 pub fn render<D, L>(d: &mut D, view: &GridView<'_, L>) -> Result<(), DisplayError>
 where
     D: DrawTarget<Color = Gray4>,
-    L: Library,
+    L: Library + ?Sized,
 {
     d.clear(Gray4::WHITE).map_err(|_| DisplayError::Bus)?;
     let theme = Theme::default();

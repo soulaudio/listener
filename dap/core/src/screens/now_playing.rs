@@ -38,6 +38,8 @@ pub struct NowPlayingView<'a> {
     pub album: &'a str,
     /// Artist, shown centered under the title.
     pub artist: &'a str,
+    /// Cover-art bytes (`Gray4`, [`COVER_PX`] wide), or `None` for the placeholder.
+    pub cover: Option<&'a [u8]>,
     /// Elapsed playback position, seconds.
     pub elapsed_s: u32,
     /// Track total duration, seconds (`0` if unknown).
@@ -84,7 +86,10 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
             .role(Role::Muted)
             .italic(),
         // Large cover artwork (centered within the stretched row).
-        Cover::new(COVER_PX),
+        match view.cover {
+            Some(data) => Cover::image(COVER_PX, data),
+            None => Cover::new(COVER_PX),
+        },
         // Inline progress: elapsed, a bar filling the middle, total.
         row((
             Text::new(&elapsed_buf)
@@ -201,6 +206,7 @@ mod tests {
             title: "Alpaca Mountain",
             album: "The Rabbit That Hunts Tigers",
             artist: "Yin Yin",
+            cover: None,
             elapsed_s: 162,
             total_s: 335,
         }

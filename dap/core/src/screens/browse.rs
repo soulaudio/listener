@@ -32,10 +32,10 @@ const THUMB_PX: u32 = 40;
 /// Everything [`render`] needs to draw one browse page. The data comes from a
 /// [`Library`] keyed by [`Axis`] — not a baked slice — so the same view drives
 /// the sim's fixture and the device's SD index.
-pub struct BrowseView<'a, L: Library> {
+pub struct BrowseView<'a, L: Library + ?Sized> {
     /// Which library axis this page shows.
     pub axis: Axis,
-    /// The library to read rows from.
+    /// The library to read rows from (sized or a `&dyn Library`).
     pub library: &'a L,
     /// Selected row index, **absolute** within the axis (not window-relative).
     pub selected: usize,
@@ -46,7 +46,7 @@ pub struct BrowseView<'a, L: Library> {
 /// A list row: a cover thumbnail, a flexible two-line name/detail block (which
 /// fills the width between the cover and the dot, so long names truncate rather
 /// than clip), and a trailing selection [`Dot`] (filled for the selected row).
-type RowWidget<'a> = Flex<(Cover, Flexible<Flex<(Text<'a>, Text<'a>)>>, Dot)>;
+type RowWidget<'a> = Flex<(Cover<'a>, Flexible<Flex<(Text<'a>, Text<'a>)>>, Dot)>;
 
 /// Draw `view` onto `d`: the content header over the virtualized item window.
 ///
@@ -56,7 +56,7 @@ type RowWidget<'a> = Flex<(Cover, Flexible<Flex<(Text<'a>, Text<'a>)>>, Dot)>;
 pub fn render<D, L>(d: &mut D, view: &BrowseView<'_, L>) -> Result<(), DisplayError>
 where
     D: DrawTarget<Color = Gray4>,
-    L: Library,
+    L: Library + ?Sized,
 {
     d.clear(Gray4::WHITE).map_err(|_| DisplayError::Bus)?;
 
@@ -72,8 +72,12 @@ where
         // The selected row's name is bold-italic; artists are italic throughout.
         let name = Text::new(r.name).scale(TextScale::Title);
         let name = if selected { name.italic() } else { name };
+        let cover = match view.library.cover(view.axis, idx, THUMB_PX) {
+            Some(data) => Cover::image(THUMB_PX, data),
+            None => Cover::new(THUMB_PX),
+        };
         let item = row((
-            Cover::new(THUMB_PX),
+            cover,
             Flexible::new(
                 col((
                     name,

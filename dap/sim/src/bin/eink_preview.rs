@@ -111,6 +111,7 @@ fn render_ui() -> Frame {
         title: "Golden Hour",
         album: "Scenery",
         artist: "Ryo Fukui",
+        cover: None,
         elapsed_s: 73,
         total_s: 212,
     };

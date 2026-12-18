@@ -446,9 +446,10 @@ impl<
         if screen == Screen::NowPlaying {
             let view = NowPlayingView {
                 title: &title,
-                // Album/artist await the SD metadata index (#109); empty until then.
+                // Album/artist/cover await the SD metadata index (#109); empty until then.
                 album: "",
                 artist: "",
+                cover: None,
                 elapsed_s,
                 total_s,
             };

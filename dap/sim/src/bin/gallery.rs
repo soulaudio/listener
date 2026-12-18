@@ -10,13 +10,13 @@
 #![allow(clippy::expect_used)]
 
 use std::io::Cursor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use embedded_graphics::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics::prelude::*;
 
 use dap_core::i18n;
-use dap_core::library::{Axis, FixtureLibrary};
+use dap_core::library::{Axis, FixtureLibrary, Library};
 use dap_core::screens::browse::{self, BrowseView};
 use dap_core::screens::grid::{self, GridView};
 use dap_core::screens::health::{self, HealthView};
@@ -24,6 +24,7 @@ use dap_core::screens::home::{self, HomeView};
 use dap_core::screens::loading;
 use dap_core::screens::now_playing::{self, NowPlayingView};
 use dap_core::screens::settings;
+use dap_sim::RealLibrary;
 
 /// Real Waveshare 3.7" panel geometry (matches `board-h7a3`'s `display::{W,H}`).
 const W: u32 = 280;
@@ -150,19 +151,20 @@ impl Shot {
     }
 
     /// Render this screen with representative sample data into a fresh frame.
-    fn render(self) -> Fb {
+    fn render(self, lib: &dyn Library, real: Option<&RealLibrary>) -> Fb {
         let mut d = Fb::new();
-        let lib = FixtureLibrary;
         match self {
             Shot::Loading => loading::render(&mut d).expect("loading render"),
             Shot::Home => {
+                let (track, album, artist, cover) = now_playing_sample(real, 72);
                 let view = HomeView {
                     time: "12:47 AM",
                     battery_permille: 820,
                     playing: true,
-                    track_title: "Alpaca Mountain",
-                    album: "The Rabbit That Hunts Tigers",
-                    artist: "Yin Yin",
+                    track_title: track,
+                    album,
+                    artist,
+                    cover,
                     selected: 0,
                 };
                 home::render(&mut d, &view).expect("home render");
@@ -172,7 +174,7 @@ impl Shot {
                     &mut d,
                     &BrowseView {
                         axis: Axis::Albums,
-                        library: &lib,
+                        library: lib,
                         selected: 1,
                         scroll: 0,
                     },
@@ -184,7 +186,7 @@ impl Shot {
                     &mut d,
                     &BrowseView {
                         axis: Axis::Songs,
-                        library: &lib,
+                        library: lib,
                         selected: 2,
                         scroll: 0,
                     },
@@ -196,7 +198,7 @@ impl Shot {
                     &mut d,
                     &GridView {
                         axis: Axis::Artists,
-                        library: &lib,
+                        library: lib,
                         selected: 1,
                         scroll: 0,
                     },
@@ -208,7 +210,7 @@ impl Shot {
                     &mut d,
                     &BrowseView {
                         axis: Axis::Playlists,
-                        library: &lib,
+                        library: lib,
                         selected: 2,
                         scroll: 0,
                     },
@@ -220,7 +222,7 @@ impl Shot {
                     &mut d,
                     &GridView {
                         axis: Axis::Genres,
-                        library: &lib,
+                        library: lib,
                         selected: 1,
                         scroll: 0,
                     },
@@ -228,10 +230,12 @@ impl Shot {
                 .expect("grid render");
             }
             Shot::NowPlaying => {
+                let (track, album, artist, cover) = now_playing_sample(real, 248);
                 let view = NowPlayingView {
-                    title: "Alpaca Mountain",
-                    album: "The Rabbit That Hunts Tigers",
-                    artist: "Yin Yin",
+                    title: track,
+                    album,
+                    artist,
+                    cover,
                     elapsed_s: 162,
                     total_s: 335,
                 };
@@ -259,6 +263,20 @@ impl Shot {
     }
 }
 
+/// Now-playing data for the Home / Now-Playing mockups: the real library's first
+/// song (with its cover at `px`) when available, else fixed sample text.
+fn now_playing_sample(real: Option<&RealLibrary>, px: u32) -> (&str, &str, &str, Option<&[u8]>) {
+    match real.and_then(|r| r.now_playing(px)) {
+        Some((track, album, artist, cover)) => (track, album, artist, Some(cover)),
+        None => (
+            "Alpaca Mountain",
+            "The Rabbit That Hunts Tigers",
+            "Yin Yin",
+            None,
+        ),
+    }
+}
+
 fn main() {
     let out = std::env::args()
         .skip(1)
@@ -271,13 +289,28 @@ fn main() {
         let _ = std::fs::create_dir_all(parent);
     }
 
+    // Real albums/artists/covers from the music library if present (read-only);
+    // otherwise the baked fixture placeholders.
+    let real = RealLibrary::load(Path::new("E:/audio-library"));
+    let fixture = FixtureLibrary;
+    let lib: &dyn Library = match &real {
+        Some(r) => {
+            println!("gallery: real covers from E:/audio-library");
+            r
+        }
+        None => {
+            println!("gallery: E:/audio-library not found; using fixture placeholders");
+            &fixture
+        }
+    };
+
     let mut cards = String::new();
     for &lang in i18n::ALL_LANGS {
         i18n::set_lang(lang);
         let code = lang.code();
         let label = lang.label();
         for shot in Shot::ALL {
-            let fb = shot.render();
+            let fb = shot.render(lib, real.as_ref());
             let uri = fb.to_data_uri();
             // Also dump a standalone PNG next to the HTML (quick visual diffs).
             let png = out.with_file_name(format!("{}_{code}.png", shot.slug()));

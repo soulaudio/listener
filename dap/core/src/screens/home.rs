@@ -44,6 +44,9 @@ pub struct HomeView<'a> {
     pub album: &'a str,
     /// Current artist.
     pub artist: &'a str,
+    /// Cover-art bytes for the now-playing block (`Gray4`, [`COVER_PX`] wide), or
+    /// `None` for the placeholder.
+    pub cover: Option<&'a [u8]>,
     /// Selected nav row, `0..`[`Axis::ALL`]`.len()`.
     pub selected: usize,
 }
@@ -89,7 +92,10 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
         .align(Align::Center),
         Text::new(view.track_title).scale(TextScale::Display),
         row((
-            Cover::new(COVER_PX),
+            match view.cover {
+                Some(data) => Cover::image(COVER_PX, data),
+                None => Cover::new(COVER_PX),
+            },
             Flexible::new(
                 col((
                     Text::new(view.album).scale(TextScale::Body).wrap(2),
@@ -188,6 +194,7 @@ mod tests {
             track_title: "Alpaca Mountain",
             album: "The Rabbit That Hunts Tigers",
             artist: "Yin Yin",
+            cover: None,
             selected: 0,
         }
     }

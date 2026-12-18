@@ -96,6 +96,7 @@ fn now_playing_display_path_is_alloc_free() {
         title: "A Representative Track Title",
         album: "A Representative Album",
         artist: "A Representative Artist",
+        cover: None,
         elapsed_s: 65,
         total_s: 200,
     };

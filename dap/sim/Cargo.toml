@@ -23,7 +23,7 @@ embedded-io-adapters = { version = "0.6", features = ["std"] }
 # `SimDisplay::save_png` -- dumps the framebuffer for eyeballing in tests.
 # Matches the version/feature set the root workspace's eink-testing crate
 # already pins (crates/eink/eink-testing/Cargo.toml) for consistency.
-image = { version = "0.25", features = ["png"] }
+image = { version = "0.25", features = ["png", "jpeg"] }
 
 # The shared no_std bring-up pattern (the `eink_preview` bin renders it at the dev
 # panel's 280x480, in sync with what board-h7a3 draws on the panel).
