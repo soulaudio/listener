@@ -57,12 +57,12 @@ impl Fb {
         img
     }
 
-    fn to_data_uri(&self) -> String {
+    fn to_png(&self) -> Vec<u8> {
         let mut png = Vec::new();
         self.to_gray_image()
             .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
             .expect("encode PNG");
-        format!("data:image/png;base64,{}", base64(&png))
+        png
     }
 }
 
@@ -121,7 +121,7 @@ fn now_playing_sample(real: Option<&RealLibrary>, px: u32) -> (&str, &str, &str,
 /// (ms, at 1× — a scroll step ≈ one 300 ms partial refresh; a screen change holds
 /// longer, like a full refresh settling).
 struct Frame {
-    src: String,
+    png: Vec<u8>,
     cap: String,
     hold: u32,
 }
@@ -234,7 +234,7 @@ fn scroll_phase(
             render_browse(lib, axis, sel, scroll, covers)
         };
         frames.push(Frame {
-            src: fb.to_data_uri(),
+            png: fb.to_png(),
             cap: label.to_string(),
             // Linger on the first (arrival) frame, then scroll at the partial cadence.
             hold: if sel == 0 { LAND_MS } else { STEP_MS },
@@ -244,7 +244,7 @@ fn scroll_phase(
 
 fn still(frames: &mut Vec<Frame>, fb: Fb, cap: &str, hold: u32) {
     frames.push(Frame {
-        src: fb.to_data_uri(),
+        png: fb.to_png(),
         cap: cap.to_string(),
         hold,
     });
@@ -330,8 +330,8 @@ fn main() {
     // quotes/backslashes to escape).
     let mut arr = String::from("[");
     for fr in &frames {
-        arr.push_str("{s:\"");
-        arr.push_str(&fr.src);
+        arr.push_str("{s:\"data:image/png;base64,");
+        arr.push_str(&base64(&fr.png));
         arr.push_str("\",c:\"");
         arr.push_str(&fr.cap);
         arr.push_str("\",h:");
@@ -343,6 +343,36 @@ fn main() {
     let html = PLAYER.replace("/*__FRAMES__*/", &arr);
     std::fs::write(&out, html).expect("write recording html");
     println!("recording: wrote {}", out.display());
+
+    // Also dump the raw PNG frames + an ffmpeg concat list (per-frame hold
+    // durations) so an mp4/gif can be encoded from the exact same frames.
+    let frames_dir = out.with_file_name("frames");
+    std::fs::create_dir_all(&frames_dir).expect("create frames dir");
+    let mut list = String::new();
+    for (idx, fr) in frames.iter().enumerate() {
+        let name = format!("frame_{idx:04}.png");
+        std::fs::write(frames_dir.join(&name), &fr.png).expect("write frame png");
+        list.push_str(&format!(
+            "file '{name}'\nduration {:.3}\n",
+            f64::from(fr.hold) / 1000.0
+        ));
+    }
+    // Repeat the final frame so the concat demuxer holds it for its full duration.
+    if let Some(last) = frames.len().checked_sub(1) {
+        list.push_str(&format!("file 'frame_{last:04}.png'\n"));
+    }
+    std::fs::write(frames_dir.join("frames.txt"), &list).expect("write concat list");
+    println!(
+        "recording: wrote {} PNG frames + frames.txt to {}",
+        frames.len(),
+        frames_dir.display()
+    );
+    println!(
+        "mp4: (cd {} && ffmpeg -y -f concat -safe 0 -i frames.txt -r 30 \
+         -vf scale=560:960:flags=neighbor -pix_fmt yuv420p -c:v libx264 -crf 18 \
+         -movflags +faststart ../soul-ui-recording.mp4)",
+        frames_dir.display()
+    );
     println!(
         "open locally:  file://{}",
         out.canonicalize().unwrap_or(out.clone()).display()
