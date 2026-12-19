@@ -1,8 +1,14 @@
 //! Screens: discrete, self-contained render functions over
 //! [`crate::display::Display`] — the board-agnostic half of the DAP's UI.
 //!
-//! [`crate::app::App::render`] is the only caller today, driving
-//! [`now_playing`] — the one screen Phase 2a has. A later phase (2b) adds
-//! the wheel-driven Browse screen alongside it.
+//! [`crate::app::App::render`] drives these from the [`crate::nav::Nav`] state:
+//! [`menu`] (the sidebar), [`now_playing`], and (later) the per-axis browse lists.
 
+pub mod health;
+pub mod loading;
+pub mod menu;
 pub mod now_playing;
+
+/// The Soul Audio mark as a baked `Gray4` bitmap — `@generated` by
+/// `cargo xtask gen-logo`, consumed by [`loading`].
+mod soul_mark;

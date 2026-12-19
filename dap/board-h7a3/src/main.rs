@@ -51,7 +51,11 @@ use dap_core::app::{App, AppConfig};
 use dap_core::display::refresh::RefreshAction;
 use dap_core::firmware;
 use dap_core::obs;
-use dap_core::stub::{StubControls, StubDisplay, StubPower, StubSink};
+use dap_core::stub::{StubControls, StubPower, StubSink};
+// StubDisplay is only the Display port when a dev harness (display-bringup / eink-bench)
+// owns the panel; the normal build uses the real `display::BoardDisplay`.
+#[cfg(any(feature = "display-bringup", feature = "eink-bench"))]
+use dap_core::stub::StubDisplay;
 use dap_hw_spec::devboard;
 use storage_fat32::SdStorage;
 
@@ -644,6 +648,22 @@ fn start_usb(
     (msc_in, msc_out)
 }
 
+#[cfg(all(feature = "display-bringup", not(feature = "eink-bench")))]
+mod display_bringup;
+
+#[cfg(feature = "eink-bench")]
+mod eink_bench;
+
+/// Real e-ink display pipeline (normal product boot). The dev harnesses above own the
+/// panel instead when their feature is on, so this is compiled out then.
+#[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+mod display;
+
+/// The e-ink driver (incl. its 16.8 KiB framebuffer) lives in this static, not on the
+/// main-task stack — see the build site in `main`.
+#[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+static EPD_CELL: StaticCell<display::BoardEpd> = StaticCell::new();
+
 /// A fixed timestamp source for the FAT layer. FAT records a write time on every
 /// file it creates/modifies; this firmware only opens files read-only, so the value
 /// is never written to the card — a constant is correct and avoids pulling an RTC
@@ -1070,8 +1090,24 @@ type DapStorage = SdStorage<DevSdCard, FixedTime>;
 /// The real `App`, generic over the board's five ports. Storage is the real
 /// `SdStorage` now (Phase E, storage slice); audio/power/controls/display remain
 /// `dap_core::stub` placeholders until their drivers land.
+/// The board's Display port: the real `display::BoardDisplay` in the normal build,
+/// `StubDisplay` when a dev harness (display-bringup / eink-bench) owns the panel.
+#[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+type DapDisplay = display::BoardDisplay;
+#[cfg(any(feature = "display-bringup", feature = "eink-bench"))]
+type DapDisplay = StubDisplay;
+
+#[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+fn make_display() -> DapDisplay {
+    display::BoardDisplay
+}
+#[cfg(any(feature = "display-bringup", feature = "eink-bench"))]
+fn make_display() -> DapDisplay {
+    StubDisplay
+}
+
 type Dap =
-    App<StubSink, DapStorage, &'static mut [i32], StubPower, StubControls, StubDisplay, PRELOAD>;
+    App<StubSink, DapStorage, &'static mut [i32], StubPower, StubControls, DapDisplay, PRELOAD>;
 
 /// `App` is large -- it holds an `AudioPlayer` holding a full `AnyDecoder`
 /// by value -- so it is built once at boot and moved into static storage via
@@ -1159,11 +1195,22 @@ const STACK_RESERVE_BYTES: usize = 352 * 1024;
 const _: () = assert!(
     core::mem::size_of::<Dap>()
         + soul_audio_core::decoder_scratch_len() * core::mem::size_of::<i32>()
+        + display::SHARED_FB_BYTES
         + STACK_RESERVE_BYTES
         <= AXI_SRAM_BYTES,
-    "board static footprint (App + decoder scratch) + the 352 KiB stack reserve exceeds the 1 MB \
-     AXI-SRAM — shrink a buffer or move a static to AHB SRAM1/2/3",
+    "board static footprint (App + decoder scratch + display framebuffer) + the 352 KiB stack \
+     reserve exceeds the 1 MB AXI-SRAM — shrink a buffer or move a static to AHB SRAM1/2/3",
 );
+// The assert above counts every AXI-SRAM static that is `size_of`-visible from
+// Rust: the `App` (`Dap`), the decoder scratch pool, and the display
+// framebuffer (`SHARED_FB`, which the #108 display pipeline added — the earlier
+// assert was blind to it). The ONE static it still cannot count is the
+// `#[embassy_executor::main]` task POOL — the generated static arena holding the
+// main future (its across-await locals), whose size is a compiler-internal fact
+// with no `size_of` handle. `cargo xtask memory` reads the real linked `.bss`
+// and is therefore the authoritative whole-statics budget gate (CI job
+// `mcu-memory-budget`); this compile-time assert is the cheap always-on lower
+// bound that fails the *build* on a dominant-static regression.
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
@@ -1198,6 +1245,49 @@ async fn main(spawner: Spawner) {
     // The MSC bulk endpoints come back here; `msc_task` is spawned once the SD
     // has mounted (below), so the mass-storage drive only appears with media.
     let (msc_in, msc_out) = start_usb(&spawner, p.USB_OTG_HS, p.PA12, p.PA11, p.FLASH);
+
+    // --- E-paper panel bring-up (feature `display-bringup`): drive the SSD1677 on
+    // SPI1/CN7 directly, show a test pattern, deep-sleep. Runs first so it works even
+    // with no SD card. Consumes SPI1 + PA5/PA7/PA6/PD14/PD15/PB9 (all distinct from
+    // the SD's SPI3/PC9-12); blocking SPI, so no DMA channel. ---
+    #[cfg(all(feature = "display-bringup", not(feature = "eink-bench")))]
+    display_bringup::run(p.SPI1, p.PA5, p.PA7, p.PD14, p.PD15, p.PA6, p.PB9).await;
+
+    // E-ink benchmark runner (feature `eink-bench`): times the refresh modes over RTT,
+    // then falls through to the normal boot (SD is a different bus, no conflict).
+    #[cfg(feature = "eink-bench")]
+    eink_bench::run(p.SPI1, p.PA5, p.PA7, p.PD14, p.PD15, p.PA6, p.PB9).await;
+
+    // Real e-ink panel (normal boot): init the SSD1677 on SPI1/CN7 now. The main loop
+    // renders the App's now_playing onto it. A non-responding panel degrades to
+    // "no display" (logged) rather than failing the boot — storage is what's required.
+    // The driver holds a 16.8 KiB framebuffer by value; keep it OFF the main-task stack
+    // (in a StaticCell) so the per-tick render/decode stack has that headroom — a
+    // local `epd` on the stack tipped the stack budget and HardFaulted the render.
+    #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+    let mut epd: Option<&'static mut display::BoardEpd> =
+        match display::build(p.SPI1, p.PA5, p.PA7, p.PD14, p.PD15, p.PA6, p.PB9).await {
+            Some(e) => {
+                obs::info!("board-h7a3: e-ink panel initialised (SSD1677 on SPI1/CN7)");
+                Some(EPD_CELL.init(e))
+            }
+            None => {
+                obs::warn!("board-h7a3: e-ink panel did not respond — running without display");
+                None
+            }
+        };
+
+    // Loading screen: the moment the panel is up — before the slower SD mount + boot
+    // doctor below — paint the Soul mark so the user sees the device coming up, not a
+    // blank panel. One full refresh; the panel is bistable, so it then holds the image
+    // with no power until the boot screens or the app loop redraw over it.
+    #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+    if let Some(epd) = epd.as_deref_mut() {
+        let mut d = display::BoardDisplay;
+        let _ = dap_core::screens::loading::render(&mut d);
+        display::present(epd, RefreshAction::Full).await;
+        obs::info!("board-h7a3: loading screen shown");
+    }
 
     // --- Storage slice bring-up: probe the PmodMicroSD over SPI3 ---
     // Pins are declared once in the dev-board profile `dap_hw_spec::devboard::SD_SPI3`
@@ -1297,7 +1387,7 @@ async fn main(spawner: Spawner) {
             storage,
             StubPower,
             StubControls,
-            StubDisplay,
+            make_display(),
             AppConfig::default(),
             board_scratch,
         )
@@ -1312,6 +1402,28 @@ async fn main(spawner: Spawner) {
         "board-h7a3: boot doctor worst={=u8} (0=ok,1=degraded,2=failed)",
         health.worst().rank()
     );
+
+    // Healthcheck UX: if the doctor found trouble, surface it on the panel with a
+    // diagnostic code the user can quote to support (the Soul Audio Player app reads
+    // the full SD report — a follow-up once the storage port grows a write path).
+    // `diagnostic_code` is `None` when everything is Ok, so a healthy boot skips this
+    // entirely. We hold the screen briefly, then continue in best-effort mode rather
+    // than bricking — a failed check can still leave the device partly usable, and the
+    // user already has the code on screen.
+    #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+    if let Some(code) = health.diagnostic_code() {
+        obs::warn!("board-h7a3: boot health {}", code.as_str());
+        if let Some(epd) = epd.as_deref_mut() {
+            let mut d = display::BoardDisplay;
+            let view = dap_core::screens::health::HealthView {
+                code: code.as_str(),
+                failed: health.worst().rank() >= 2,
+            };
+            let _ = dap_core::screens::health::render(&mut d, &view);
+            display::present(epd, RefreshAction::Full).await;
+            Timer::after(Duration::from_secs(4)).await;
+        }
+    }
 
     // Queue track 0 against the real SD storage. `open(0)` now succeeds (the card has
     // files), so the engine's poll_open/open/provide chain runs for real each tick; if
@@ -1358,6 +1470,14 @@ async fn main(spawner: Spawner) {
             }
             Some(Err(_)) => obs::info!("board-h7a3: display refresh failed"),
             None => {}
+        }
+
+        // Commit the rendered frame to the real panel (normal build). `firmware::step`
+        // already drew now_playing into `BoardDisplay`'s shared framebuffer and chose
+        // the RefreshAction; `present` blits it into the driver and runs the waveform.
+        #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
+        if let (Some(epd), Some(Ok(action))) = (epd.as_deref_mut(), outcome.render) {
+            display::present(epd, action).await;
         }
 
         if now_ms.is_multiple_of(5_000) {

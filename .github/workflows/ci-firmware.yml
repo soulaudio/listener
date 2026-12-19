@@ -216,18 +216,21 @@ jobs:
         with:
           workspaces: "dap -> target"
 
-      # No flip-link install needed. board-h7a3/.cargo/config.toml OVERRIDES
-      # `linker = "rust-lld"` (the root config's flip-link can't find
-      # board-h7a3/memory.x when its linker-script scan runs from the workspace
-      # root -- see that config's header). Cargo config resolution picks the
-      # closest file to the CWD, and this job builds from dap/board-h7a3/, so the
-      # board's rust-lld override wins over the root's flip-link -- verified by
-      # llvm-nm on the linked ELF (normal layout: _stack_start at the top of
-      # RAM). flip-link's stack-overflow protection is provided statically
-      # instead: mcu-stack-budget gates the open-path frame sizes, and
-      # dap-arch-tests' board_static_footprint_leaves_stack_room_in_linked_axi_sram
-      # guards the board's static footprint (App + decoder scratch) plus a stack
-      # reserve against the 1 MB AXI SRAM memory.x actually links.
+      # No flip-link install needed: board-h7a3/.cargo/config.toml OVERRIDES
+      # `linker = "rust-lld"`, and cargo config resolution picks the file closest
+      # to the CWD, so building from dap/board-h7a3/ here uses the board's rust-lld
+      # override (normal layout: _stack_start at the top of RAM — verified by
+      # llvm-nm). This matches the FLASHED firmware, which is also linked from
+      # dap/board-h7a3/ (that's where the correct-chip probe-rs runner lives). The
+      # override is kept deliberately — NOT because flip-link fails (it links the
+      # board cleanly now); see the board config header for the full reasoning.
+      # flip-link's stack-overflow protection is provided statically instead:
+      # mcu-stack-budget gates the open-path frame sizes, dap-arch-tests'
+      # board_static_footprint_leaves_stack_room_in_linked_axi_sram guards the
+      # dominant statics + a stack reserve, and the mcu-memory-budget job below
+      # (`cargo xtask memory`) is the authoritative real-`.bss` gate — it ALSO
+      # builds the flip-link'd layout from dap/, so CI proves that layout links
+      # and fits even though this job links rust-lld.
       - name: cargo build board-h7a3 (hardware, ARM target)
         run: cargo build --target thumbv7em-none-eabihf --features hardware
 
@@ -524,6 +527,56 @@ jobs:
       # isolated probe never counts). Same QEMU install + soul-audio-core pin.
       - name: Run the whole-firmware-tick stack gate (QEMU mps2-an500)
         run: bash tools/mcu-stackprobe/check-tick-qemu.sh
+
+  # ---------------------------------------------------------------------------
+  # mcu-memory-budget — authoritative STATICS gate (real linked `.bss`)
+  #
+  # The static/dynamic mcu-stack-budget jobs above gate the STACK (how far the
+  # call tree grows). This job gates the other half of the AXI-SRAM budget — the
+  # STATICS — by actually building the board firmware and reading its linked ELF.
+  # `cargo xtask memory` (xtask/src/memory) builds board-h7a3 in RELEASE from dap/
+  # (so it links with flip-link, exactly as the flashed firmware does — this job
+  # is therefore ALSO where CI validates the flip-link'd layout, which
+  # build-board-h7a3 does not: that job builds from dap/board-h7a3/ under the
+  # rust-lld override), then runs llvm-size/llvm-nm to sum every static in the
+  # real `.bss`/`.data`/`.uninit` and checks that statics + the measured stack
+  # reserve fit the 1 MB AXI SRAM and still leave stack room above the measured
+  # whole-tick peak. This is the authoritative counterpart to the board's
+  # compile-time assert and dap-arch-tests' host guard, BOTH of which undercount:
+  # neither can see the `#[embassy_executor::main]` task POOL (no `size_of`
+  # handle), and the host guard cannot see board-local statics like SHARED_FB at
+  # all. Reading the real `.bss` sees everything.
+  #
+  # Needs flip-link on PATH (the dap/ build uses it) and the llvm-tools component
+  # (llvm-size/llvm-nm). Stable toolchain — the default gate takes no `-Z` flag
+  # (that is only `cargo xtask memory --frames`, the nightly stack-frame table,
+  # which this gate does not require).
+  # ---------------------------------------------------------------------------
+  mcu-memory-budget:
+    name: MCU memory budget (statics vs AXI-SRAM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # The dap workspace path-deps soul-audio-core as a repo sibling.
+      - uses: ./.github/actions/checkout-soul-audio-core
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv7em-none-eabihf
+          components: llvm-tools-preview
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            dap -> target
+
+      - name: Install flip-link (the dap/ board build links with it)
+        run: cargo install flip-link
+
+      - name: Run the memory-budget gate
+        run: cargo xtask memory
 
   # ---------------------------------------------------------------------------
   # Unused dependencies — cargo machete
@@ -868,10 +921,10 @@ jobs:
       fmt, deny, arch-boundaries,
       build-board-h7a3, fmt-dap, clippy-dap,
       test-dap, forbid-unsafe-coverage, mcu-stack-budget,
-      mcu-stack-budget-dynamic, unused-deps, lint-coverage,
-      supply-chain, no-todo-in-production, cargo-lock-committed,
-      fmt-eink-ui, clippy-eink-ui, build-eink-ui,
-      test-eink-ui, eink-ui-boundary,
+      mcu-stack-budget-dynamic, mcu-memory-budget, unused-deps,
+      lint-coverage, supply-chain, no-todo-in-production,
+      cargo-lock-committed, fmt-eink-ui, clippy-eink-ui,
+      build-eink-ui, test-eink-ui, eink-ui-boundary,
     ]
     if: always()
     steps:
@@ -890,6 +943,7 @@ jobs:
                       "forbid-unsafe-coverage=${{ needs.forbid-unsafe-coverage.result }}" \
                       "mcu-stack-budget=${{ needs.mcu-stack-budget.result }}" \
                       "mcu-stack-budget-dynamic=${{ needs.mcu-stack-budget-dynamic.result }}" \
+                      "mcu-memory-budget=${{ needs.mcu-memory-budget.result }}" \
                       "unused-deps=${{ needs.unused-deps.result }}" \
                       "lint-coverage=${{ needs.lint-coverage.result }}" \
                       "supply-chain=${{ needs.supply-chain.result }}" \

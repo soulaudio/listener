@@ -24,6 +24,14 @@ publish = false
 # and log throughput/TTFB over RTT. Not part of a shipped boot. Always built
 # together with `hardware` (the bin's required feature).
 bench = []
+# Dev-only e-paper panel bring-up (Waveshare 3.7"/SSD1677 on SPI1/CN7): init the
+# panel, draw a test pattern, one full refresh, then deep-sleep. Not a shipped boot.
+# Always built together with `hardware`.
+display-bringup = ["hardware", "dep:epd-ssd167x", "dep:eink-content", "dep:embassy-embedded-hal"]
+# On-hardware e-ink benchmark runner: times each refresh mode and emits BENCH_* RTT
+# lines the host `cargo xtask bench` parses. Reuses the display-bringup deps; when on,
+# it runs instead of the display-bringup one-shot.
+eink-bench = ["display-bringup", "dep:embedded-graphics"]
 hardware = ["dep:embassy-executor", "dep:embassy-time", "dep:embassy-stm32",
             "dep:cortex-m-rt", "dep:cortex-m", "dep:defmt", "dep:defmt-rtt", "dep:panic-probe",
             "dep:soul-audio-core", "dep:static_cell", "dep:dap-core", "dep:dap-hw-spec",
@@ -33,6 +41,9 @@ hardware = ["dep:embassy-executor", "dep:embassy-time", "dep:embassy-stm32",
             "dep:embassy-boot-stm32", "dep:embassy-usb-dfu", "dep:embassy-embedded-hal",
             "dep:embassy-sync", "embassy-boot-stm32/defmt",
             "embassy-usb-dfu/application", "embassy-usb-dfu/defmt",
+            # Real e-ink panel pipeline (board Display port + SSD1677 driver) — part of
+            # the normal product boot; display-bringup/eink-bench override it.
+            "dep:epd-ssd167x", "dep:eink-content", "dep:embedded-graphics",
             "dap-core/defmt", "storage-fat32/defmt"]
 
 [[bin]]
@@ -94,11 +105,22 @@ static_cell = { version = "2", optional = true }
 # embassy blocking `Spi` + a CS `Output` into the embedded-hal 1.0 `SpiDevice` SdCard
 # wants. default-features = false keeps it no_std/no-log (matches `storage-fat32`).
 embedded-sdmmc   = { version = "0.10", default-features = false, optional = true }
-embedded-hal-bus = { version = "0.3", optional = true }
+embedded-hal-bus = { version = "0.3", features = ["async"], optional = true }
 # embedded-hal 1.0 `SpiDevice` trait, used for the bounded CMD0 presence probe in
 # `mount_sd` (so a non-answering SD bus reports + parks instead of hanging inside
 # embedded-sdmmc's acquire). Already in the tree transitively via the two crates above.
 embedded-hal     = { version = "1.0", optional = true }
+# Async SSD1677 e-paper driver (Phase E display bring-up). `defmt` routes its
+# DisplayError through RTT so `obs::error!("{}", e)` prints on target.
+epd-ssd167x = { path = "../epd-ssd167x", features = ["defmt"], optional = true }
+# Shared no_std drawable content (the bring-up pattern), drawn identically by the
+# host preview (`cargo xtask preview`) so a PC preview always matches the panel.
+eink-content = { path = "../eink-content", optional = true }
+# `adapter::BlockingAsync` wraps the blocking SPI1 into the async SpiBus the driver
+# needs — avoids the DMA async constructor's `bind_interrupts!` (unsafe, forbidden here).
+embassy-embedded-hal = { version = "0.6", optional = true }
+# Geometry types (Rectangle/Point/Size) for the eink-bench a2_tiny windowed refresh.
+embedded-graphics = { version = "0.8.1", optional = true }
 # The board-agnostic Storage adapter (SdStorage/SdSource over any BlockDevice) — the
 # REUSED file logic. The board only supplies the concrete SPI block device above; the
 # production board swaps that and keeps this unchanged.
@@ -128,7 +150,9 @@ soul-usb-protocol = { path = "../usb-protocol", optional = true }
 # (`mark_*` + `SCB::sys_reset`), so this crate stays `#![forbid(unsafe_code)]`.
 embassy-boot-stm32   = { version = "0.8", optional = true }
 embassy-usb-dfu      = { version = "0.3", optional = true }
-embassy-embedded-hal = { version = "0.6", optional = true }
+# embassy-sync 0.8 (the version embassy-boot-stm32 0.8 uses for the Flash Mutex) also
+# backs the display pipeline's shared-framebuffer blocking mutex. embassy-embedded-hal is
+# declared once above (shared by the e-ink BlockingAsync adapter and the BlockingPartition).
 embassy-sync         = { version = "0.8", optional = true }
 
 # cortex-m and cortex-m-rt are link-time dependencies (the reset vector / entry

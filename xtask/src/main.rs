@@ -1,5 +1,14 @@
-// Desktop/tooling crate — unwrap/expect/panic acceptable in non-embedded code.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+// Desktop/tooling crate — unwrap/expect/panic + arithmetic/indexing panics are
+// acceptable here (not embedded, no no-panic requirement; the firmware keeps the
+// strict restriction lints).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::type_complexity
+)]
 // TODO: Add rustdoc to all public items (tracked as tech debt)
 #![allow(missing_docs)]
 
@@ -18,10 +27,15 @@
 // `rust-version`, or drop the `msrv` job if the dap/ pivot has made it moot —
 // dap/ already needs stable/1.88+ for Embassy 0.6's let-chains).
 
+mod bench;
 mod commit_msg;
 mod doctor;
+mod gallery;
 mod gate;
+mod gen_logo;
 mod hardware;
+mod memory;
+mod preview;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -59,6 +73,46 @@ enum Commands {
         /// Path to the commit-message file (lefthook passes this as `{1}`).
         path: String,
     },
+    /// Local e-ink preview via dap-sim's `eink_preview` bin — in sync with what
+    /// `board-h7a3` draws on the panel. `--window` opens a live GUI window; else
+    /// writes the four orientation PNGs under `dap/target/`.
+    Preview {
+        /// Forwarded to the preview bin: `--window` for a live window, and/or an
+        /// output PNG base path (relative to `dap/`, default `target/eink_preview.png`).
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Benchmark e-ink refresh modes on hardware; writes dap/target/eink-bench-results.json.
+    Bench {
+        /// Validate the harness (clock accuracy, repeatability across 3 flashes, physics bands).
+        #[arg(long)]
+        selftest: bool,
+        /// Compare medians against a prior results JSON and flag regressions.
+        #[arg(long)]
+        compare: Option<String>,
+    },
+    /// Static memory profiler + budget gate (sections, statics, RAM ledger). Host-only,
+    /// no flashing; `--frames` adds the per-function stack-frame table (nightly rebuild).
+    Memory {
+        /// Also emit per-function stack frames via a nightly `-Zemit-stack-sizes` rebuild.
+        #[arg(long)]
+        frames: bool,
+    },
+    /// Bake the Soul Audio mark PNG into dap-core's `Gray4` loading-screen const.
+    /// `--check` verifies the committed module is in sync (CI drift guard).
+    GenLogo {
+        /// Verify the committed module matches a fresh regeneration instead of writing it.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Render every DAP screen with sample data to a self-contained HTML gallery
+    /// (default `dap/target/gallery/`), for browser review with no hardware.
+    /// `--open` launches it in the default browser.
+    Gallery {
+        /// An output path (relative to `dap/`) and/or `--open`.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -70,5 +124,10 @@ fn main() -> Result<()> {
         Commands::Precommit => gate::precommit(),
         Commands::Verify => gate::verify(),
         Commands::CheckCommitMsg { path } => commit_msg::check(&path),
+        Commands::Preview { args } => preview::run(args),
+        Commands::Bench { selftest, compare } => bench::run(bench::BenchArgs { selftest, compare }),
+        Commands::Memory { frames } => memory::run(memory::MemoryArgs { frames }),
+        Commands::GenLogo { check } => gen_logo::run(gen_logo::GenLogoArgs { check }),
+        Commands::Gallery { args } => gallery::run(args),
     }
 }

@@ -10,4 +10,4 @@
 # locally — this pin only governs CI.
 #
 # One line, the full 40-char SHA. Update with: tools/soul-audio-core-pin.sh --set <sha>
-0ddc70099225058d4419215962f3736cd5e22af8
+232591422a4ef50cdb89a0458dbab3f1bf928d13

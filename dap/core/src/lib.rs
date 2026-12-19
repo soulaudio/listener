@@ -11,10 +11,14 @@
 
 pub mod app;
 pub mod audio;
+pub mod diagnostics;
 pub mod display;
 pub mod doctor;
 pub mod firmware;
+pub mod i18n;
 pub mod identity;
+pub mod lifecycle;
+pub mod nav;
 pub mod obs;
 pub mod ports;
 pub mod power;

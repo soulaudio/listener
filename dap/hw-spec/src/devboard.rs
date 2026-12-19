@@ -103,3 +103,66 @@ pub const USB_CN13: &[DevPin] = &[
 pub const SD_SPI_INIT_HZ: u32 = 400_000;
 /// See [`SD_SPI_INIT_HZ`].
 pub const SD_SPI_RUN_HZ: u32 = 8_000_000;
+
+/// E-paper display (Waveshare 3.7", SSD1677) over **SPI1**, wired on the **CN7** Zio
+/// header (ADR 0007: hand-wired, declared here). Write-only 4-wire: SCK/MOSI are
+/// SPI1's PA5/PA7 (AF5); CS/DC/RST are plain GPIO (PD14/PD15/PA6 — PA6 is the ex-MISO
+/// pin, unused on a read-less panel); BUSY is a GPIO input (PB9, active-HIGH). No
+/// solder-bridge change (factory default keeps LD1 on PB0, leaving PA5 a clean SCK).
+/// See `docs/hardware/DEV-BOARD-WIRING-PLAN.md` §3.
+pub const DISPLAY_SPI1: &[DevPin] = &[
+    DevPin {
+        signal: "SCK",
+        pin: "PA5",
+        header: "CN7-10",
+    },
+    DevPin {
+        signal: "MOSI",
+        pin: "PA7",
+        header: "CN7-14",
+    },
+    DevPin {
+        signal: "CS",
+        pin: "PD14",
+        header: "CN7-16",
+    },
+    DevPin {
+        signal: "DC",
+        pin: "PD15",
+        header: "CN7-18",
+    },
+    DevPin {
+        signal: "RST",
+        pin: "PA6",
+        header: "CN7-12",
+    },
+    DevPin {
+        signal: "BUSY",
+        pin: "PB9",
+        header: "CN7-4",
+    },
+];
+
+/// Display SPI clock, Hz. The SSD1677 tolerates ≤20 MHz write; 8 MHz is a measured,
+/// verified step up from the original 2 MHz that keeps margin on the hand-wired jumper
+/// bus (write-only, no MISO to misread) while cutting the full-frame upload from ~67 ms
+/// to ~17 ms. Refresh waveform (BUSY) still dominates; raise further only on a soldered
+/// link after re-verifying the panel paints cleanly (`cargo xtask bench` + camera).
+pub const DISPLAY_SPI_HZ: u32 = 8_000_000;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_spi1_declares_the_six_signals_on_their_cn7_pins() {
+        assert_eq!(DevPin::lookup(DISPLAY_SPI1, "SCK"), Some("PA5"));
+        assert_eq!(DevPin::lookup(DISPLAY_SPI1, "MOSI"), Some("PA7"));
+        assert_eq!(DevPin::lookup(DISPLAY_SPI1, "CS"), Some("PD14"));
+        assert_eq!(DevPin::lookup(DISPLAY_SPI1, "DC"), Some("PD15"));
+        assert_eq!(DevPin::lookup(DISPLAY_SPI1, "RST"), Some("PA6"));
+        assert_eq!(DevPin::lookup(DISPLAY_SPI1, "BUSY"), Some("PB9"));
+        assert_eq!(DISPLAY_SPI1.len(), 6);
+        assert_eq!(DISPLAY_SPI_HZ, 8_000_000);
+    }
+}

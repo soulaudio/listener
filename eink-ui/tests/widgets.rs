@@ -3,8 +3,8 @@
 
 use eink_ui::testing::Framebuffer;
 use eink_ui::{
-    Button, Constraints, Glyph, Icon, List, ProgressBar, Role, Size, Space, Text, TextScale, Theme,
-    Widget,
+    Button, Constraints, Glyph, Icon, Image, List, ProgressBar, Role, Size, Space, Text, TextScale,
+    Theme, Widget,
 };
 use embedded_graphics::geometry::Point;
 use embedded_graphics::pixelcolor::GrayColor;
@@ -186,4 +186,63 @@ fn icon_measures_square_and_draws_ink() {
         let fb = render_in(&Icon::new(glyph, 24), &theme, 24, 24);
         assert!(fb.coverage() > 0.0, "{glyph:?} draws ink");
     }
+}
+
+#[test]
+fn image_measures_to_its_intrinsic_pixel_size() {
+    let theme = Theme::default();
+    // 2 bytes, width 2 -> a 2x2 bitmap (Gray4 packs 2 px/byte = one byte/row).
+    let img = Image::new(&[0x00, 0x00], 2);
+    assert_eq!(img.size(), Size::new(2, 2));
+    // measure() returns the intrinsic size clamped into the constraints.
+    let measured = img.measure(Constraints::loose(Size::new(200, 200)), &theme);
+    assert_eq!(measured, Size::new(2, 2));
+}
+
+#[test]
+fn image_draws_centered_in_its_rect() {
+    let theme = Theme::default();
+    // A 2x2 all-black tile (`0x00` is two black Gray4 pixels) centered in an
+    // 8x8 white box lands at offset ((8-2)/2, (8-2)/2) = (3, 3).
+    let fb = render_in(&Image::new(&[0x00, 0x00], 2), &theme, 8, 8);
+    // The centered 2x2 block is ink (luma 0)...
+    assert_eq!(
+        luma_at(&fb, 3, 3),
+        0,
+        "top-left of the centered tile is ink"
+    );
+    assert_eq!(
+        luma_at(&fb, 4, 4),
+        0,
+        "bottom-right of the centered tile is ink"
+    );
+    // ...and the surrounding box stays the white background (luma 15).
+    assert_eq!(luma_at(&fb, 0, 0), 15, "corner is untouched background");
+    assert_eq!(luma_at(&fb, 7, 7), 15, "corner is untouched background");
+    // The tile does not bleed one pixel up/left of its centered origin.
+    assert_eq!(
+        luma_at(&fb, 2, 2),
+        15,
+        "pixel just outside the tile stays white"
+    );
+}
+
+#[test]
+fn image_gray4_high_nibble_is_the_left_pixel() {
+    // A 2x1 Gray4 image packed as one byte `0x0F`: high nibble 0x0 (black),
+    // low nibble 0xF (white). Pins that embedded-graphics draws the HIGH nibble
+    // as the LEFT pixel — the exact byte order `cargo xtask gen-logo` bakes the
+    // logo in, so this test is the contract between the rasterizer and the panel.
+    let theme = Theme::default();
+    let fb = render_in(&Image::new(&[0x0F], 2), &theme, 2, 1);
+    assert_eq!(
+        luma_at(&fb, 0, 0),
+        0,
+        "left pixel is the high nibble (black)"
+    );
+    assert_eq!(
+        luma_at(&fb, 1, 0),
+        15,
+        "right pixel is the low nibble (white)"
+    );
 }

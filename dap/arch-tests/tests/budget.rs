@@ -1110,6 +1110,21 @@ fn component_footprint_roster() {
 /// SRAM, add them to the `statics` total below -- or place them in the
 /// now-linked AHB-SRAM1/2 (`memory.x`'s `AHB_SRAM` region + `#[link_section =
 /// ".ahbram"]`, subject to that file's three prerequisites).
+///
+/// # Scope: this is a cross-crate LOWER BOUND, not the whole `.bss`
+/// The #108 display pipeline has since added real board statics that this test
+/// structurally cannot see: `board-h7a3`'s `SHARED_FB` framebuffer (~16.4 KiB)
+/// and the `#[embassy_executor::main]` task POOL (~33 KiB) both live in the
+/// `board-h7a3` binary crate, which `dap-arch-tests` does not (and must not)
+/// depend on — so no `size_of` here reaches them. This test therefore guards the
+/// two DOMINANT, cross-crate-visible statics (`App` + decoder scratch); the
+/// framebuffer is additionally folded into `board-h7a3`'s own compile-time
+/// assert (same crate, so `size_of`-visible there). The authoritative
+/// whole-statics gate that counts EVERY static — including the POOL that no Rust
+/// `size_of` can reach — is `cargo xtask memory`, which reads the real linked
+/// `.bss` (CI job `mcu-memory-budget`). The three layers are deliberate: cheap
+/// compile-time lower bound (board assert) -> host cross-crate guard (this test)
+/// -> authoritative real-`.bss` gate (the ELF tool).
 #[test]
 fn board_static_footprint_leaves_stack_room_in_linked_axi_sram() {
     // memory.x's only linked RAM region: AXI SRAM @ 0x2400_0000.
@@ -1150,5 +1165,33 @@ fn board_static_footprint_leaves_stack_room_in_linked_axi_sram() {
          shrink statics; do NOT just raise the USER_SRAM-based budgets, which count 184 KB this \
          link can't reach.",
         over = total.saturating_sub(AXI_SRAM_LINKED),
+    );
+}
+
+/// The DAP is a STEREO device: it declines multichannel files, and the player
+/// companion app downmixes/transcodes them to stereo at import
+/// (soulaudio/listener#114). The embedded build caps the whole audio pipeline to
+/// 2 channels via `soul_audio_core::channels::MAX_CHANNELS`, which sizes the
+/// `Deck`'s I/O buffers (`in_buf = IN_FIFO × MAX_CH × 4` = 80 KiB at 8, plus
+/// `rs_buf`/`out_buf`/`dsp_buf`) and the resampler history, and makes
+/// `Deck::channel_map` return `ChannelMismatch` for any >2-channel source.
+///
+/// This pins that invariant, because the size budgets above WOULD NOT catch a
+/// revert: restoring the cap to 8 re-inflates the App by ~93 KiB (201 vs 108 KiB
+/// measured) but still fits the 1 MB link, so every assert above would stay
+/// green while silently paying for multichannel-downmix buffers this device
+/// never uses. Kept in lockstep with `resample::MAX_CHANNELS` (private, capped
+/// the same way — the two MUST move together, else a multichannel source would
+/// be accepted by `channel_map` but rejected by the resampler at non-sink rates).
+#[test]
+fn embedded_audio_pipeline_is_stereo_only() {
+    assert_eq!(
+        soul_audio_core::channels::MAX_CHANNELS,
+        2,
+        "the embedded build must cap the audio pipeline to 2 channels (stereo-only DAP — \
+         soulaudio/listener#114); a value of {} restores ~93 KiB of multichannel-downmix \
+         buffers (the Deck's in_buf/rs_buf/out_buf/dsp_buf + resampler history) for a capability \
+         the device declines anyway — the companion import app downmixes multichannel to stereo.",
+        soul_audio_core::channels::MAX_CHANNELS,
     );
 }

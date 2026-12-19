@@ -233,7 +233,7 @@ impl<D: BlockDevice + 'static, T: TimeSource + 'static> HealthCheck for SdStorag
             }
             Err(_) => {
                 obs::error!("[storage] root read failed");
-                Health::Failed("root read failed")
+                Health::fault(dap_core::diagnostics::Code::StorageRootReadFailed)
             }
         };
         self.last
