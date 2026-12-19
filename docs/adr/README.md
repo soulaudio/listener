@@ -54,6 +54,7 @@ Two rules govern the set:
 | [0017](0017-structured-logging-only.md) | The `obs` facade is the only logging in firmware crates | `the_firmware_logs_only_through_obs` |
 | [0018](0018-every-slice-has-a-health-check.md) | Every slice adapter implements `HealthCheck`; doctor runs integration checks | `every_slice_reports_health` |
 | [0019](0019-usb-vendor-product-identity.md) | USB vendor/product identity (pid.codes `0x1209`; Test PID is prototype-only) | `usb_identity.rs` |
+| [0020](0020-firmware-update-via-embassy-boot.md) | Over-USB firmware update via embassy-boot A/B; `dap/bootloader` is the lone `unsafe` crate | convention (`check-forbid-unsafe.sh` exception) + on-hardware boot/rollback |
 
 Policy guards that fail the build but are **not** architecture boundaries —
 credential hygiene (`credentials_hygiene.rs`), release perf budgets, sourcing

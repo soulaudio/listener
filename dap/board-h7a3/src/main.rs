@@ -32,6 +32,13 @@ use embassy_time::{Delay, Duration, Timer};
 use embassy_usb::driver::{Endpoint, EndpointIn, EndpointOut};
 use embassy_usb::msos::{self, windows_version};
 use embassy_usb::{Builder, UsbDevice};
+// Over-USB firmware update, app side (#103, ADR 0020).
+use core::cell::RefCell;
+use embassy_boot_stm32::{AlignedBuffer, BlockingFirmwareState, FirmwareUpdaterConfig};
+use embassy_embedded_hal::flash::partition::BlockingPartition;
+use embassy_stm32::flash::{Flash, WRITE_SIZE};
+use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
 use embedded_hal_bus::spi::ExclusiveDevice;
 use embedded_sdmmc::{
     Block, BlockDevice, BlockIdx, Mode, SdCard, ShortFileName, TimeSource, Timestamp, VolumeIdx,
@@ -71,7 +78,10 @@ type UsbDriver = usb::Driver<'static, peripherals::USB_OTG_HS>;
 static USB_EP_OUT: StaticCell<[u8; 256]> = StaticCell::new();
 static USB_CONFIG_DESC: StaticCell<[u8; 256]> = StaticCell::new();
 static USB_BOS_DESC: StaticCell<[u8; 256]> = StaticCell::new();
-static USB_MSOS_DESC: StaticCell<[u8; 256]> = StaticCell::new();
+// 512, not 256: the MS-OS 2.0 descriptor now carries TWO WinUSB function subsets
+// (the vendor interface AND the DFU runtime interface, #103), ~160 B each — more
+// than 256. embassy panics "MS OS descriptor buffer full" if this is too small.
+static USB_MSOS_DESC: StaticCell<[u8; 512]> = StaticCell::new();
 static USB_CONTROL_BUF: StaticCell<[u8; 128]> = StaticCell::new();
 static USB_SERIAL: StaticCell<heapless::String<{ dap_core::identity::SERIAL_LEN }>> =
     StaticCell::new();
@@ -148,6 +158,20 @@ static DEV_FREE_SECTORS: core::sync::atomic::AtomicU32 =
 static MSC_CONTROL: StaticCell<MscControl> = StaticCell::new();
 static VENDOR_CONTROL: StaticCell<VendorControl> = StaticCell::new();
 
+// --- Over-USB firmware update: app-side DFU runtime interface (#103, ADR 0020) ---
+// The USB device (hence the vendor handler holding the FirmwareState) outlives
+// `start_usb`, so the flash accessor and the magic scratch live in `StaticCell`s —
+// the same pattern as MSC_CONTROL / VENDOR_CONTROL. The update is driven over the
+// vendor interface's `EnterDfu` command, so there is no embassy-usb-dfu runtime
+// interface (a 2nd WinUSB interface breaks Windows composite enumeration).
+type DfuFlash = Flash<'static, embassy_stm32::flash::Blocking>;
+type DfuFlashMutex = BlockingMutex<NoopRawMutex, RefCell<DfuFlash>>;
+type DfuStatePartition = BlockingPartition<'static, NoopRawMutex, DfuFlash>;
+type AppFirmwareState = BlockingFirmwareState<'static, DfuStatePartition>;
+
+static DFU_FLASH: StaticCell<DfuFlashMutex> = StaticCell::new();
+static DFU_MAGIC: StaticCell<AlignedBuffer<WRITE_SIZE>> = StaticCell::new();
+
 /// Handles the two MSC class control requests on the mass-storage interface:
 /// **GET MAX LUN** (bRequest 0xFE → report one logical unit) and **Bulk-Only
 /// Mass Storage Reset** (0xFF → acknowledge). `usbstor`/the OS issues GET MAX LUN
@@ -198,6 +222,9 @@ impl embassy_usb::Handler for MscControl {
 /// device-level vendor requests embassy answers.
 struct VendorControl {
     iface: u8,
+    /// Held so the `EnterDfu` command can mark the bootloader STATE for a firmware
+    /// update (#103) before resetting. `mark_booted` was already called at startup.
+    fw_state: AppFirmwareState,
 }
 impl embassy_usb::Handler for VendorControl {
     fn control_in<'a>(
@@ -235,6 +262,17 @@ impl embassy_usb::Handler for VendorControl {
                 let b = health_status().to_bytes();
                 scratch[..b.len()].copy_from_slice(&b);
                 b.len()
+            }
+            soul_usb_protocol::Command::EnterDfu => {
+                // Mark the bootloader STATE for DFU and reboot into it (#103). Returns
+                // no data — the host's transfer fails as the device resets. mark_dfu +
+                // sys_reset are both safe, so the crate stays `#![forbid(unsafe_code)]`.
+                if self.fw_state.mark_dfu().is_ok() {
+                    obs::info!("dfu: EnterDfu — resetting into bootloader DFU mode");
+                    cortex_m::peripheral::SCB::sys_reset();
+                }
+                obs::error!("dfu: mark_dfu failed; staying in application mode");
+                return None;
             }
         };
         if buf.len() < n {
@@ -307,14 +345,15 @@ async fn send_csw(ep_in: &mut MscEpIn, tag: u32, residue: u32, status: CswStatus
     let _ = ep_in.write_transfer(&csw, false).await;
 }
 
-/// USB Mass Storage (#102) — the Bulk-Only Transport pump, read-only (Phase 1a).
+/// USB Mass Storage (#102): the Bulk-Only Transport pump, read-write.
 ///
 /// Reads a CBW from bulk-OUT, dispatches it through the host-tested `msc-scsi`
 /// core, performs the data phase (small responses, or raw SD blocks via
-/// `vm.device()`), and returns a CSW on bulk-IN. READ(10) is served from the SD;
-/// WRITE(10) is drained + failed until Phase 1b adds writes + the single-owner
-/// handoff. Interleaved *reads* with the App's FAT are LBA-self-contained and
-/// corruption-safe on this cooperative executor; writes are not (hence 1b).
+/// `vm.device()`), and returns a CSW on bulk-IN. READ(10) is served from the SD and
+/// WRITE(10) writes to it. The host's OS filesystem driver is the single owner of the
+/// FAT while the drive is mounted; the firmware does only raw LBA block I/O and keeps
+/// no concurrent FAT cache, so host writes have no second writer to corrupt against.
+/// (A later App playback loop that reads the FAT will need an explicit owner handoff.)
 #[embassy_executor::task]
 async fn msc_task(
     mut ep_in: MscEpIn,
@@ -322,9 +361,9 @@ async fn msc_task(
     vm: &'static DevVolumeMgr,
     block_count: u32,
 ) -> ! {
-    let mut scsi = Scsi::new_read_only(block_count);
+    let mut scsi = Scsi::new(block_count);
     obs::info!(
-        "msc: ready (read-only) — {=u32} blocks (~{=u32} MB)",
+        "msc: ready (read-write) {=u32} blocks (~{=u32} MB)",
         block_count,
         block_count / 2048
     );
@@ -385,18 +424,50 @@ async fn msc_task(
                 };
                 send_csw(&mut ep_in, cbw.tag, 0, status).await;
             }
-            Action::Write { blocks, .. } => {
-                // Phase 1a is read-only: consume the host's data-out then fail.
-                let total = (blocks * msc_scsi::BLOCK_SIZE) as usize;
-                let mut got = 0usize;
-                let mut scratch = [0u8; 64];
-                while got < total {
-                    match ep_out.read(&mut scratch).await {
-                        Ok(k) => got += k,
-                        Err(_) => break,
+            Action::Write { lba, blocks } => {
+                // Receive the host's data-out as whole 512-byte blocks and write them
+                // to the SD at `lba`. The host's OS filesystem driver is the SINGLE
+                // owner of the FAT while the drive is mounted; the firmware does only
+                // raw LBA block writes here and holds no concurrent FAT cache (the one
+                // reader is this same task, and the App has no playback FAT loop yet),
+                // so there is no second writer to corrupt against. Mirrors READ(10)'s
+                // 16-block chunking in reverse.
+                let mut ok = lba.saturating_add(blocks) <= block_count;
+                let mut cur = lba;
+                let mut remaining = blocks;
+                'write: while ok && remaining > 0 {
+                    let n = remaining.min(CHUNK as u32) as usize;
+                    // Fill `n` blocks from bulk-OUT, one max-packet read at a time
+                    // (512 is a multiple of the 64-byte FS packet, so blocks never
+                    // split across a read).
+                    for b in chunk[..n].iter_mut() {
+                        let mut filled = 0usize;
+                        while filled < msc_scsi::BLOCK_SIZE as usize {
+                            match ep_out.read(&mut b.contents[filled..]).await {
+                                Ok(0) | Err(_) => {
+                                    ok = false;
+                                    break 'write;
+                                }
+                                Ok(k) => filled += k,
+                            }
+                        }
                     }
+                    if vm
+                        .device(|dev| dev.write(&chunk[..n], BlockIdx(cur)))
+                        .is_err()
+                    {
+                        ok = false;
+                        break;
+                    }
+                    cur += n as u32;
+                    remaining -= n as u32;
                 }
-                send_csw(&mut ep_in, cbw.tag, 0, CswStatus::Failed).await;
+                let status = if ok {
+                    CswStatus::Passed
+                } else {
+                    CswStatus::Failed
+                };
+                send_csw(&mut ep_in, cbw.tag, 0, status).await;
             }
             Action::NoData(status) => {
                 // The host may still have declared a data phase (e.g. a failed
@@ -431,6 +502,7 @@ fn start_usb(
     otg: Peri<'static, peripherals::USB_OTG_HS>,
     dp: Peri<'static, peripherals::PA12>,
     dm: Peri<'static, peripherals::PA11>,
+    flash: Peri<'static, peripherals::FLASH>,
 ) -> (MscEpIn, MscEpOut) {
     use dap_core::identity;
 
@@ -472,7 +544,7 @@ fn start_usb(
         cfg,
         USB_CONFIG_DESC.init([0; 256]),
         USB_BOS_DESC.init([0; 256]),
-        USB_MSOS_DESC.init([0; 256]),
+        USB_MSOS_DESC.init([0; 512]),
         USB_CONTROL_BUF.init([0; 128]),
     );
 
@@ -527,10 +599,29 @@ fn start_usb(
     // Register the MSC class control handler (GET MAX LUN / reset) — required for
     // the host to bring the disk online.
     builder.handler(MSC_CONTROL.init(MscControl { iface: msc_iface }));
-    // Register the vendor control handler (#105): the player's version / storage /
-    // diagnostics requests on the WinUSB vendor interface.
+
+    // Firmware-update plumbing (#103, ADR 0020). Confirm the trial boot so the
+    // bootloader will not roll this image back, and keep the FirmwareState so the
+    // vendor `EnterDfu` command can mark the bootloader STATE + reset into DFU mode.
+    // The update is triggered over the VENDOR interface, NOT a separate USB DFU
+    // interface: a 2nd WinUSB interface makes Windows drop the whole composite device
+    // (empirically — the device enumerates then disappears). The bootloader's own DFU
+    // mode is a clean single-interface device, so it is unaffected.
+    let dfu_flash: &'static DfuFlashMutex =
+        DFU_FLASH.init(BlockingMutex::new(RefCell::new(Flash::new_blocking(flash))));
+    let dfu_cfg = FirmwareUpdaterConfig::from_linkerfile_blocking(dfu_flash, dfu_flash);
+    let dfu_magic = DFU_MAGIC.init(AlignedBuffer([0u8; WRITE_SIZE]));
+    let mut fw_state = BlockingFirmwareState::from_config(dfu_cfg, &mut dfu_magic.0);
+    if fw_state.mark_booted().is_err() {
+        obs::warn!("dfu: mark_booted failed (bootloader may roll back a trial image)");
+    }
+
+    // Register the vendor control handler (#105 + #103): version / storage /
+    // diagnostics reads, plus the EnterDfu update trigger, on the WinUSB vendor
+    // interface.
     builder.handler(VENDOR_CONTROL.init(VendorControl {
         iface: vendor_iface,
+        fw_state,
     }));
 
     let device = builder.build();
@@ -1106,7 +1197,7 @@ async fn main(spawner: Spawner) {
     // Listener" (#100) even when the SD fails to mount and the board parks below.
     // The MSC bulk endpoints come back here; `msc_task` is spawned once the SD
     // has mounted (below), so the mass-storage drive only appears with media.
-    let (msc_in, msc_out) = start_usb(&spawner, p.USB_OTG_HS, p.PA12, p.PA11);
+    let (msc_in, msc_out) = start_usb(&spawner, p.USB_OTG_HS, p.PA12, p.PA11, p.FLASH);
 
     // --- Storage slice bring-up: probe the PmodMicroSD over SPI3 ---
     // Pins are declared once in the dev-board profile `dap_hw_spec::devboard::SD_SPI3`

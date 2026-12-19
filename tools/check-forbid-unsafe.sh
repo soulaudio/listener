@@ -18,8 +18,13 @@
 # standalone eink-ui toolkit, the salvaged epd-ssd167x e-ink driver, and
 # eink-specs (pure panel-spec data). The v1 firmware stack that used to be
 # listed here (eink-system/eink-components, and the allowlisted host-only
-# eink-emulator that needed Win32 unsafe) was retired, so there are no longer
-# any allowlisted unsafe exceptions -- every listed crate must forbid it.
+# eink-emulator that needed Win32 unsafe) was retired. There is exactly ONE
+# embedded-path crate that deliberately does NOT forbid unsafe and is NOT listed
+# below: dap/bootloader, the embassy-boot A/B bootloader. The jump into the
+# application (raw vector fetch + stack-pointer set + branch) is inherently unsafe
+# with no safe wrapper; it is isolated to that standalone-workspace binary,
+# exactly like cortex-m-rt's reset RAM scrub. See docs/adr/0020. Every crate in
+# ENFORCED_CRATES below must forbid it.
 #
 # This script does NOT try to compile anything -- it is a fast, static grep
 # over known crate-root files. The actual enforcement is the `#![forbid]`

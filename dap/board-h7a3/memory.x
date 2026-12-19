@@ -12,8 +12,17 @@
  *   - LF line endings only (enforced via .gitattributes): a CR makes rust-lld
  *     report `unknown directive: <CR>`.
  *
- * Values mirror embassy-stm32's stm32-data map: FLASH = 2 MB dual-bank at
- * 0x08000000; RAM = AXI SRAM (D1 domain, DMA-capable) at 0x24000000.
+ * The part has 2 MB dual-bank flash at 0x08000000 (RAM = AXI SRAM, D1 domain,
+ * DMA-capable, at 0x24000000). That flash is PARTITIONED for the embassy-boot
+ * A/B firmware-update scheme (issue #103): a BOOTLOADER at the flash base, its
+ * BOOTLOADER_STATE, the ACTIVE slot this application links into (named FLASH so
+ * cortex-m-rt's link.x places .vector_table/.text here), and a DFU staging slot
+ * in bank 2. The separate `dap/bootloader` crate owns the first two; it runs at
+ * reset, applies any pending swap, sets VTOR, and jumps here at 0x08040000. The
+ * partitions are pinned against the part's total flash by `dap-arch-tests`'
+ * `linker_script_regions_match_the_rust_memory_map` (base, order, no overlap,
+ * fit). The `__bootloader_*` symbols below are what the app-side FirmwareUpdater
+ * (`from_linkerfile_blocking`) reads to find the DFU + STATE slots.
  *
  * AHB_SRAM = AHB-SRAM1 (64K @ 0x30000000) + AHB-SRAM2 (64K @ 0x30020000),
  * declared as ONE 128K region because the two are address-contiguous
@@ -39,7 +48,10 @@
  */
 MEMORY
 {
-    FLASH : ORIGIN = 0x08000000, LENGTH = 2048K
+    BOOTLOADER : ORIGIN = 0x08000000, LENGTH = 128K
+    BOOTLOADER_STATE : ORIGIN = 0x08020000, LENGTH = 128K
+    FLASH : ORIGIN = 0x08040000, LENGTH = 768K
+    DFU : ORIGIN = 0x08100000, LENGTH = 1024K
     RAM   : ORIGIN = 0x24000000, LENGTH = 1024K
     AHB_SRAM : ORIGIN = 0x30000000, LENGTH = 128K
 }
@@ -52,6 +64,16 @@ MEMORY
  * comments on the two assignment lines below (flip-link parser); LF endings only. */
 _ram_start = ORIGIN(RAM);
 _ram_end = ORIGIN(RAM) + LENGTH(RAM);
+
+/* embassy-boot partition symbols read by the app-side FirmwareUpdater
+ * (`FirmwareUpdaterConfig::from_linkerfile_blocking`) to locate the DFU staging
+ * slot and the BOOTLOADER_STATE flags. Flash-base-relative (the app addresses
+ * flash as one linear region), matching embassy's stm32h7 application example.
+ * No inline comments on the assignment lines (flip-link parser); LF endings. */
+__bootloader_state_start = ORIGIN(BOOTLOADER_STATE) - ORIGIN(BOOTLOADER);
+__bootloader_state_end = ORIGIN(BOOTLOADER_STATE) + LENGTH(BOOTLOADER_STATE) - ORIGIN(BOOTLOADER);
+__bootloader_dfu_start = ORIGIN(DFU) - ORIGIN(BOOTLOADER);
+__bootloader_dfu_end = ORIGIN(DFU) + LENGTH(DFU) - ORIGIN(BOOTLOADER);
 
 /* An output section so a static can be placed with
  * `#[link_section = ".ahbram"]`, rather than every future caller inventing its

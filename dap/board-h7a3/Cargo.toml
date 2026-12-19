@@ -30,6 +30,9 @@ hardware = ["dep:embassy-executor", "dep:embassy-time", "dep:embassy-stm32",
             "dep:embedded-sdmmc", "dep:embedded-hal-bus", "dep:embedded-hal", "dep:storage-fat32",
             "dep:heapless", "dep:embassy-usb", "dep:msc-scsi", "msc-scsi/defmt",
             "dep:soul-usb-protocol",
+            "dep:embassy-boot-stm32", "dep:embassy-usb-dfu", "dep:embassy-embedded-hal",
+            "dep:embassy-sync", "embassy-boot-stm32/defmt",
+            "embassy-usb-dfu/application", "embassy-usb-dfu/defmt",
             "dap-core/defmt", "storage-fat32/defmt"]
 
 [[bin]]
@@ -115,6 +118,18 @@ msc-scsi = { path = "../msc-scsi", optional = true }
 # The host-testable device vendor USB protocol (#105): the firmware answers the
 # player's version/storage/diagnostics control requests with these shared types.
 soul-usb-protocol = { path = "../usb-protocol", optional = true }
+# Over-USB firmware update (#103, Phase 3b): the app side of the embassy-boot A/B
+# scheme. `embassy-boot-stm32` gives the FirmwareUpdater/FirmwareState to confirm
+# the trial boot (`mark_booted`) and arm an update (`mark_dfu`); `embassy-usb-dfu`
+# (application feature) adds the runtime DFU interface that, on DFU_DETACH, reboots
+# into the bootloader's DFU mode. `embassy-embedded-hal` names the BlockingPartition
+# the FirmwareUpdater borrows; `embassy-sync` for the blocking Flash Mutex. The one
+# `unsafe` jump stays in dap/bootloader (ADR 0020); these application APIs are safe
+# (`mark_*` + `SCB::sys_reset`), so this crate stays `#![forbid(unsafe_code)]`.
+embassy-boot-stm32   = { version = "0.8", optional = true }
+embassy-usb-dfu      = { version = "0.3", optional = true }
+embassy-embedded-hal = { version = "0.6", optional = true }
+embassy-sync         = { version = "0.8", optional = true }
 
 # cortex-m and cortex-m-rt are link-time dependencies (the reset vector / entry
 # point via #[cortex_m_rt::entry], and the critical-section-single-core impl) —

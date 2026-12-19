@@ -42,6 +42,12 @@ pub enum Command {
     Storage = 0x12,
     /// Read health and diagnostics (response: [`Status`]).
     Status = 0x13,
+    /// Reboot into the bootloader's DFU mode to receive a firmware update (#103).
+    /// No response: the device marks its bootloader STATE and resets, so the host's
+    /// transfer is expected to fail/disconnect. Triggered over the vendor channel
+    /// (not a separate USB DFU interface) because a 2nd WinUSB interface breaks
+    /// Windows composite enumeration.
+    EnterDfu = 0x20,
 }
 
 impl Command {
@@ -53,6 +59,7 @@ impl Command {
             0x11 => Some(Command::DeviceInfo),
             0x12 => Some(Command::Storage),
             0x13 => Some(Command::Status),
+            0x20 => Some(Command::EnterDfu),
             _ => None,
         }
     }
