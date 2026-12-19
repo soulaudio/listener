@@ -46,6 +46,9 @@ pub struct BrowseView<'a, L: Library + ?Sized> {
     /// Show a leading cover thumbnail per row (Albums). `false` for text-first
     /// lists like Songs, matching the reference.
     pub covers: bool,
+    /// The focused header action icon (index into the *shown* action set for this
+    /// axis), drawn selected; `None` when the list — not the toolbar — has focus.
+    pub header_focus: Option<usize>,
 }
 
 /// A list row: a cover thumbnail, a flexible two-line name/detail block (which
@@ -86,7 +89,9 @@ where
     for (i, scratch) in scratches.iter().enumerate().take(count) {
         let idx = view.scroll + i;
         let r = scratch.as_row();
-        let selected = idx == view.selected;
+        // When the header toolbar has focus, the list is the inactive zone — no row
+        // reads as selected, so the only highlight is the focused toolbar chip.
+        let selected = idx == view.selected && view.header_focus.is_none();
         // The selected row's name is bold-italic; artists are italic throughout.
         let name = Text::new(r.name).scale(TextScale::Title);
         let name = if selected { name.italic() } else { name };
@@ -122,12 +127,15 @@ where
 
     // The Grid (view-toggle) icon only on the visual axes; Songs/Playlists are
     // list-only, so they drop it (Sort/Search/Shuffle), matching the reference.
-    let icons = super::header::action_icons();
-    let actions: &[_] = if matches!(view.axis, Axis::Albums) {
-        &icons
-    } else {
-        &icons[1..]
-    };
+    let mut icons = super::header::action_icons();
+    // Albums shows the whole set; list-only axes drop the leading Grid icon.
+    let start = usize::from(!matches!(view.axis, Axis::Albums));
+    if let Some(f) = view.header_focus {
+        if let Some(icon) = icons.get_mut(start + f) {
+            *icon = icon.selected(true);
+        }
+    }
+    let actions: &[_] = &icons[start..];
     let screen = col((
         super::header::content_header(i18n::t(view.axis.heading()), actions),
         list,
@@ -195,6 +203,7 @@ mod tests {
                 selected,
                 scroll,
                 covers: true,
+                header_focus: None,
             },
         )
         .expect("browse render");

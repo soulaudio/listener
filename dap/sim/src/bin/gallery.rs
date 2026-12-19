@@ -178,6 +178,7 @@ impl Shot {
                         selected: 1,
                         scroll: 0,
                         covers: true,
+                        header_focus: None,
                     },
                 )
                 .expect("browse render");
@@ -191,6 +192,7 @@ impl Shot {
                         selected: 2,
                         scroll: 0,
                         covers: false,
+                        header_focus: None,
                     },
                 )
                 .expect("browse render");
@@ -203,6 +205,7 @@ impl Shot {
                         library: lib,
                         selected: 1,
                         scroll: 0,
+                        header_focus: None,
                     },
                 )
                 .expect("grid render");
@@ -216,6 +219,7 @@ impl Shot {
                         selected: 2,
                         scroll: 0,
                         covers: false,
+                        header_focus: None,
                     },
                 )
                 .expect("browse render");
@@ -228,6 +232,7 @@ impl Shot {
                         library: lib,
                         selected: 1,
                         scroll: 0,
+                        header_focus: None,
                     },
                 )
                 .expect("grid render");

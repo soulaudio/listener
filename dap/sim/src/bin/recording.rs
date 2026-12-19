@@ -156,6 +156,7 @@ fn render_browse(
     selected: usize,
     scroll: usize,
     covers: bool,
+    header_focus: Option<usize>,
 ) -> Fb {
     let mut d = Fb::new();
     browse::render(
@@ -166,13 +167,20 @@ fn render_browse(
             selected,
             scroll,
             covers,
+            header_focus,
         },
     )
     .expect("browse render");
     d
 }
 
-fn render_grid(lib: &dyn Library, axis: Axis, selected: usize, scroll: usize) -> Fb {
+fn render_grid(
+    lib: &dyn Library,
+    axis: Axis,
+    selected: usize,
+    scroll: usize,
+    header_focus: Option<usize>,
+) -> Fb {
     let mut d = Fb::new();
     grid::render(
         &mut d,
@@ -181,6 +189,7 @@ fn render_grid(lib: &dyn Library, axis: Axis, selected: usize, scroll: usize) ->
             library: lib,
             selected,
             scroll,
+            header_focus,
         },
     )
     .expect("grid render");
@@ -229,9 +238,9 @@ fn scroll_phase(
     for sel in 0..steps {
         scroll = scroll_to_show(sel, scroll, count);
         let fb = if grid_screen {
-            render_grid(lib, axis, sel, scroll)
+            render_grid(lib, axis, sel, scroll, None)
         } else {
-            render_browse(lib, axis, sel, scroll, covers)
+            render_browse(lib, axis, sel, scroll, covers, None)
         };
         frames.push(Frame {
             png: fb.to_png(),
@@ -267,6 +276,17 @@ fn build_session(lib: &dyn Library, real: Option<&RealLibrary>) -> Vec<Frame> {
         false,
         16,
     );
+
+    // Reach the header toolbar (long-press, or scroll up past the top row) and step
+    // through the action icons — each drawn selected as an inverted chip.
+    for icon in 0..4usize {
+        let fb = render_browse(lib, Axis::Albums, 0, 0, true, Some(icon));
+        f.push(Frame {
+            png: fb.to_png(),
+            cap: "Header toolbar — Grid · Sort · Search · Shuffle".into(),
+            hold: STEP_MS * 2,
+        });
+    }
 
     // Over to the Artists grid, scroll a few rows.
     scroll_phase(&mut f, lib, Axis::Artists, "Artists", false, true, 10);

@@ -41,6 +41,9 @@ pub struct GridView<'a, L: Library + ?Sized> {
     pub selected: usize,
     /// Index of the first visible tile — the virtualization scroll offset.
     pub scroll: usize,
+    /// The focused header action icon (index into the action set), drawn selected;
+    /// `None` when the grid — not the toolbar — has focus.
+    pub header_focus: Option<usize>,
 }
 
 /// Draw `view` onto `d`.
@@ -64,7 +67,12 @@ where
     let pad_i = i32::try_from(pad).unwrap_or(0);
 
     // Header — grid axes keep the full action set (Grid/Sort/Search/Shuffle).
-    let icons = super::header::action_icons();
+    let mut icons = super::header::action_icons();
+    if let Some(f) = view.header_focus {
+        if let Some(icon) = icons.get_mut(f) {
+            *icon = icon.selected(true);
+        }
+    }
     let header = super::header::content_header(i18n::t(view.axis.heading()), &icons);
     let header_h = header
         .measure(Constraints::loose(Size::new(inner_w, h)), &theme)
@@ -125,7 +133,8 @@ where
         // the neighbouring column), with the selection dot pinned to the right.
         row((
             Flexible::new(Text::new(r.name).scale(TextScale::Body)),
-            Dot::new(idx == view.selected),
+            // No tile reads as selected while the header toolbar has focus.
+            Dot::new(idx == view.selected && view.header_focus.is_none()),
         ))
         .gap(Space::Xs)
         .align(Align::Center)
@@ -185,6 +194,7 @@ mod tests {
                 library: &lib,
                 selected,
                 scroll: 0,
+                header_focus: None,
             },
         )
         .expect("grid render");
