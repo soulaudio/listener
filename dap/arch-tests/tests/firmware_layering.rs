@@ -66,6 +66,11 @@ fn allowed(module: &str) -> &'static [&'static str] {
         "ports" => &[],
         // Slices: their own contract only.
         "audio" | "power" => &["ports"],
+        // Button/encoder debounce + press/long-press decoding. Its entire output is
+        // `ports::InputEvent`, so it depends on that one contract and nothing else —
+        // the board's `Controls::poll` adapter feeds it raw samples and returns what
+        // it decides.
+        "input" => &["ports"],
         // `display` is the board-agnostic rendering surface; `screens` draws on
         // it. Neither knows about audio or power.
         "display" => &["ports"],

@@ -128,6 +128,20 @@ pub const DISPLAY_SPI1: &[DevPin] = &[
 /// link after re-verifying the panel paints cleanly (`cargo xtask bench` + camera).
 pub const DISPLAY_SPI_HZ: u32 = 8_000_000;
 
+/// Controls — user input. The first wired input is the **on-board B1 USER button**
+/// on **PC13**: unlike every other control line it is **active-HIGH** (input,
+/// pull-down, rising edge — UM2408 / NUCLEO-144 default, SB82 ON / SB81 OFF), so
+/// firmware reads it un-inverted (pressed = high). It needs no wiring, so it's the
+/// zero-solder first input for the controls bring-up. The rotary encoder
+/// (PC6/PC7 + PB15) and the wired push-buttons (PB12/PE7, active-low) join this
+/// profile as they are physically wired (ADR 0007 drift-gates each pin against the
+/// board's actual use). See `docs/hardware/DEV-BOARD-WIRING-PLAN.md` §5.
+pub const CONTROLS: &[DevPin] = &[DevPin {
+    signal: "B1",
+    pin: "PC13",
+    header: "on-board",
+}];
+
 #[cfg(test)]
 mod tests {
     use super::*;

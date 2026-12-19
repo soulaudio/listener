@@ -21,7 +21,7 @@ use defmt_rtt as _;
 use panic_probe as _;
 
 use embassy_executor::Spawner;
-use embassy_stm32::gpio::{Level, Output, Speed};
+use embassy_stm32::gpio::{Input, Level, Output, Pull, Speed};
 use embassy_stm32::mode::Blocking;
 use embassy_stm32::spi::mode::Master;
 use embassy_stm32::spi::{Config as SpiConfig, Spi};
@@ -38,7 +38,7 @@ use dap_core::app::{App, AppConfig};
 use dap_core::display::refresh::RefreshAction;
 use dap_core::firmware;
 use dap_core::obs;
-use dap_core::stub::{StubControls, StubPower, StubSink};
+use dap_core::stub::{StubPower, StubSink};
 // StubDisplay is only the Display port when a dev harness (display-bringup / eink-bench)
 // owns the panel; the normal build uses the real `display::BoardDisplay`.
 #[cfg(any(feature = "display-bringup", feature = "eink-bench"))]
@@ -59,6 +59,10 @@ mod eink_bench;
 /// panel instead when their feature is on, so this is compiled out then.
 #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
 mod display;
+
+/// Real GPIO controls (B1 USER button now; rotary encoder later). Always compiled —
+/// it is the `Controls` port the App holds regardless of the active display harness.
+mod controls;
 
 /// The e-ink driver (incl. its 16.8 KiB framebuffer) lives in this static, not on the
 /// main-task stack — see the build site in `main`.
@@ -388,8 +392,15 @@ fn make_display() -> DapDisplay {
     StubDisplay
 }
 
-type Dap =
-    App<StubSink, DapStorage, &'static mut [i32], StubPower, StubControls, DapDisplay, PRELOAD>;
+type Dap = App<
+    StubSink,
+    DapStorage,
+    &'static mut [i32],
+    StubPower,
+    controls::BoardControls,
+    DapDisplay,
+    PRELOAD,
+>;
 
 /// `App` is large -- it holds an `AudioPlayer` holding a full `AnyDecoder`
 /// by value -- so it is built once at boot and moved into static storage via
@@ -621,6 +632,21 @@ async fn main(_spawner: Spawner) {
     // un-baked card has no `.soulidx` → `Err`, handled with a fixture fallback later.
     let index_source = storage.open_index_source();
 
+    // Controls input: the on-board B1 USER button on PC13, declared in
+    // `dap_hw_spec::devboard::CONTROLS` (ADR 0007 drift gate). B1 is active-HIGH, so
+    // `Pull::Down` + `is_high()` == pressed (see `controls::BoardControls`). This is
+    // the real GPIO `Controls` port replacing `StubControls`: a short press advances
+    // the list selection, a long press toggles the header toolbar (`App::map_input`).
+    for dpin in devboard::CONTROLS {
+        obs::info!(
+            "board-h7a3: controls pin {=str} = {=str} ({=str})",
+            dpin.signal,
+            dpin.pin,
+            dpin.header
+        );
+    }
+    let board_controls = controls::BoardControls::new(Input::new(p.PC13, Pull::Down));
+
     // `init_with` (not `init`) so the large `App` is constructed in-place inside
     // `APP_CELL`'s storage rather than built on `main`'s stack and moved — the
     // documented `StaticCell` guidance for big `T` ("If T is big, [init] is likely
@@ -631,7 +657,7 @@ async fn main(_spawner: Spawner) {
             StubSink,
             storage,
             StubPower,
-            StubControls,
+            board_controls,
             make_display(),
             AppConfig::default(),
             board_scratch,
