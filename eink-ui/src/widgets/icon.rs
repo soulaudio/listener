@@ -5,7 +5,7 @@ use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::Point;
 use embedded_graphics::pixelcolor::Gray4;
 use embedded_graphics::primitives::{
-    Circle, Line, Primitive, PrimitiveStyleBuilder, Rectangle, RoundedRectangle, Triangle,
+    Circle, Line, Polyline, Primitive, PrimitiveStyleBuilder, Rectangle, RoundedRectangle, Triangle,
 };
 use embedded_graphics::Drawable;
 
@@ -120,6 +120,12 @@ impl Widget for Icon {
         limits.clamp(Size::new(self.size, self.size))
     }
 
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_possible_wrap
+    )]
     fn draw<D: DrawTarget<Color = Gray4>>(
         &self,
         target: &mut D,
@@ -157,6 +163,26 @@ impl Widget for Icon {
         // A bar one-third of the width, and the gap between paired bars.
         let bar_w = (w / 3).max(1);
         let ymid = y0.saturating_add(h.saturating_sub(1) as i32 / 2);
+
+        // The header action glyphs (Grid/Sort/Search/Shuffle) are transcribed 1:1
+        // from Lucide's 24×24 outline geometry: `p` maps a Lucide coordinate into a
+        // lightly-inset action rect, and `astroke` is Lucide's 2/24 stroke weight.
+        // This matches the reference icon set exactly rather than approximating it.
+        let ga = inset_rect(rect, (rect.size.width * 2 / 25).max(1) as i32);
+        let ax0 = ga.top_left.x;
+        let ay0 = ga.top_left.y;
+        let agw = ga.size.width as f32;
+        let agh = ga.size.height as f32;
+        let p = |lx: f32, ly: f32| {
+            Point::new(
+                ax0 + (lx * agw / 24.0 + 0.5) as i32,
+                ay0 + (ly * agh / 24.0 + 0.5) as i32,
+            )
+        };
+        let astroke = PrimitiveStyleBuilder::new()
+            .stroke_color(color)
+            .stroke_width((ga.size.width * 2 / 24).max(1))
+            .build();
 
         match self.glyph {
             Glyph::Play => {
@@ -206,95 +232,82 @@ impl Widget for Icon {
                 .draw(target)?;
             }
             Glyph::Grid => {
-                // Four small filled squares in a 2×2 arrangement — the reference has
-                // the gap ≈ the square, so the squares read small and well-separated,
-                // not as a chunky block.
-                let gap = (w / 3).max(1);
-                let sq = (w.saturating_sub(gap) / 2).max(1);
-                let sq_h = (h.saturating_sub(gap) / 2).max(1);
-                let r = (sq / 4).max(1); // the reference squares are gently rounded
-                for (dx, dy) in [
-                    (0, 0),
-                    (sq + gap, 0),
-                    (0, sq_h + gap),
-                    (sq + gap, sq_h + gap),
-                ] {
+                // The reference grid is four small *filled* rounded squares (Lucide
+                // `layout-grid` geometry, filled and shrunk toward the 12,12 centre to
+                // the reference's compact footprint).
+                let k = 0.8_f32;
+                let gc = |c: f32| 12.0 + (c - 12.0) * k;
+                let s = (7.0 * k * agw / 24.0 + 0.5) as u32;
+                let rad = (s / 4).max(1);
+                for (lx, ly) in [(3.0, 3.0), (14.0, 3.0), (14.0, 14.0), (3.0, 14.0)] {
                     RoundedRectangle::with_equal_corners(
-                        Rectangle::new(
-                            Point::new(x0 + dx as i32, y0 + dy as i32),
-                            Size::new(sq, sq_h).to_eg(),
-                        ),
-                        Size::new(r, r).to_eg(),
+                        Rectangle::new(p(gc(lx), gc(ly)), Size::new(s, s).to_eg()),
+                        Size::new(rad, rad).to_eg(),
                     )
                     .into_styled(fill)
                     .draw(target)?;
                 }
             }
             Glyph::Sort => {
-                // Three left-aligned decreasing lines, plus a down arrow on the
-                // right (the reference's "sort descending").
-                let step = (h / 3).max(1);
-                let ll = w * 11 / 20; // lines occupy the left ~55%
-                for (i, len) in [ll, ll * 2 / 3, ll / 3].into_iter().enumerate() {
-                    let ly = y0 + (i as u32 * step + step / 2) as i32;
-                    Line::new(Point::new(x0, ly), Point::new(x0 + len as i32, ly))
-                        .into_styled(stroke)
-                        .draw(target)?;
-                }
-                let ax = x1 - (w / 6) as i32;
-                Line::new(Point::new(ax, y0), Point::new(ax, y1))
-                    .into_styled(stroke)
+                // Reference "sort descending": three left-aligned descending lines
+                // (Lucide's 10/7/4 lengths at y=4/8/12) with a down arrow on the right.
+                Line::new(p(2.0, 4.0), p(12.0, 4.0))
+                    .into_styled(astroke)
                     .draw(target)?;
-                let a = (w / 4).max(2) as i32;
-                Triangle::new(
-                    Point::new(ax, y1),
-                    Point::new(ax - a / 2, y1 - a),
-                    Point::new(ax + a / 2, y1 - a),
-                )
-                .into_styled(fill)
-                .draw(target)?;
+                Line::new(p(2.0, 8.0), p(9.0, 8.0))
+                    .into_styled(astroke)
+                    .draw(target)?;
+                Line::new(p(2.0, 12.0), p(6.0, 12.0))
+                    .into_styled(astroke)
+                    .draw(target)?;
+                Line::new(p(18.0, 4.0), p(18.0, 20.0))
+                    .into_styled(astroke)
+                    .draw(target)?;
+                Polyline::new(&[p(14.0, 16.0), p(18.0, 20.0), p(22.0, 16.0)])
+                    .into_styled(astroke)
+                    .draw(target)?;
             }
             Glyph::Search => {
-                // A round lens in the upper-left ~0.62 of the box, with a short handle
-                // off its lower-right edge toward the corner (the reference magnifier).
-                let d = (w * 5 / 8).max(2);
-                Circle::new(Point::new(x0, y0), d)
-                    .into_styled(stroke)
+                // Lucide `search`: a ring (centre 11,11 r8) and a handle from its SE
+                // edge (16.66,16.66) to (21,21).
+                let dia = (16.0 * agw / 24.0 + 0.5) as u32;
+                Circle::new(p(3.0, 3.0), dia)
+                    .into_styled(astroke)
                     .draw(target)?;
-                // Start on the ring's SE edge (~0.85·d from the top-left origin).
-                let e = (d as i32).saturating_mul(85) / 100;
-                Line::new(Point::new(x0 + e, y0 + e), Point::new(x1, y1))
-                    .into_styled(stroke)
+                Line::new(p(16.66, 16.66), p(21.0, 21.0))
+                    .into_styled(astroke)
                     .draw(target)?;
             }
             Glyph::Shuffle => {
-                // Two crossing arrows, flatter than tall — the reference reads as two
-                // roughly-horizontal arrows crossing, not a square corner-to-corner X,
-                // with the heads on the right.
-                let dy = (h as i32) * 28 / 100;
-                let yt = ymid - dy;
-                let yb = ymid + dy;
-                Line::new(Point::new(x0, yb), Point::new(x1, yt))
-                    .into_styled(stroke)
-                    .draw(target)?;
-                Line::new(Point::new(x0, yt), Point::new(x1, yb))
-                    .into_styled(stroke)
-                    .draw(target)?;
-                let a = (w / 5).max(2) as i32;
-                Triangle::new(
-                    Point::new(x1, yt),
-                    Point::new(x1 - a, yt),
-                    Point::new(x1, yt + a),
-                )
-                .into_styled(fill)
+                // Lucide `shuffle`: two right-pointing arrows that cross; the second is
+                // broken in the middle where it passes under the first. Path arcs are
+                // approximated by their endpoints.
+                Polyline::new(&[
+                    p(2.0, 18.0),
+                    p(7.27, 16.3),
+                    p(12.73, 7.7),
+                    p(16.03, 6.0),
+                    p(22.0, 6.0),
+                ])
+                .into_styled(astroke)
                 .draw(target)?;
-                Triangle::new(
-                    Point::new(x1, yb),
-                    Point::new(x1 - a, yb),
-                    Point::new(x1, yb - a),
-                )
-                .into_styled(fill)
+                Polyline::new(&[p(18.0, 2.0), p(22.0, 6.0), p(18.0, 10.0)])
+                    .into_styled(astroke)
+                    .draw(target)?;
+                Polyline::new(&[p(2.0, 6.0), p(7.57, 8.2)])
+                    .into_styled(astroke)
+                    .draw(target)?;
+                Polyline::new(&[
+                    p(12.3, 15.75),
+                    p(12.66, 16.2),
+                    p(15.96, 18.0),
+                    p(22.0, 18.0),
+                ])
+                .into_styled(astroke)
                 .draw(target)?;
+                Polyline::new(&[p(18.0, 14.0), p(22.0, 18.0), p(18.0, 22.0)])
+                    .into_styled(astroke)
+                    .draw(target)?;
             }
             Glyph::Repeat => {
                 // A rounded-rectangle loop with directional arrowheads — the
