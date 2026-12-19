@@ -12,9 +12,15 @@ use embedded_graphics::primitives::Rectangle;
 use eink_ui::widgets::Glyph;
 use eink_ui::{Icon, Role, Theme, Widget};
 
-const SZ: u32 = 72;
-const PAD: u32 = 28;
 const GLYPHS: [Glyph; 4] = [Glyph::Grid, Glyph::Sort, Glyph::Search, Glyph::Shuffle];
+/// `(size, selected)` rows: the real header size (18) and a large detail size (72),
+/// each normal then selected — so the small appearance is comparable 1:1 to the
+/// reference and the selection chip (drawn around the glyph) is visible.
+const ROWS: [(u32, bool); 4] = [(18, false), (18, true), (72, false), (72, true)];
+/// Cell box per icon — generous enough to hold a 72px glyph plus its inflated
+/// selection chip without touching neighbours.
+const CELL: u32 = 120;
+const MARGIN: u32 = 20;
 
 struct Fb {
     w: u32,
@@ -70,30 +76,27 @@ fn main() {
     }
 
     let cols = GLYPHS.len() as u32;
-    let w = PAD + cols * (SZ + PAD);
-    let h = PAD + 2 * (SZ + PAD);
+    let w = MARGIN + cols * CELL;
+    let h = MARGIN + ROWS.len() as u32 * CELL;
     let mut fb = Fb::new(w, h);
     let theme = Theme::default();
-    for (i, g) in GLYPHS.iter().enumerate() {
-        let x = (PAD + i as u32 * (SZ + PAD)) as i32;
-        // Top row: the normal (muted) glyph, as it appears in the header.
-        Icon::new(*g, SZ)
-            .role(Role::Muted)
-            .draw(
-                &mut fb,
-                Rectangle::new(Point::new(x, PAD as i32), Size::new(SZ, SZ)),
-                &theme,
-            )
-            .expect("draw");
-        // Bottom row: the focused/selected (inverted chip) variant.
-        Icon::new(*g, SZ)
-            .selected(true)
-            .draw(
-                &mut fb,
-                Rectangle::new(Point::new(x, (PAD * 2 + SZ) as i32), Size::new(SZ, SZ)),
-                &theme,
-            )
-            .expect("draw");
+    for (r, (sz, sel)) in ROWS.iter().enumerate() {
+        let cy = MARGIN + r as u32 * CELL;
+        for (i, g) in GLYPHS.iter().enumerate() {
+            let cx = MARGIN + i as u32 * CELL;
+            // Centre the icon in its cell so the inflated selection chip has room.
+            let ox = (cx + (CELL - sz) / 2) as i32;
+            let oy = (cy + (CELL - sz) / 2) as i32;
+            Icon::new(*g, *sz)
+                .role(Role::Muted)
+                .selected(*sel)
+                .draw(
+                    &mut fb,
+                    Rectangle::new(Point::new(ox, oy), Size::new(*sz, *sz)),
+                    &theme,
+                )
+                .expect("draw");
+        }
     }
     fb.save(&out);
     println!("iconcheck: wrote {}", out.display());

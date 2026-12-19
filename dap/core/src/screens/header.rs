@@ -16,8 +16,10 @@ use eink_ui::{row, Align, Battery, Glyph, Icon, Role, Space, Spacer, Text, TextS
 
 use crate::i18n::{self, Msg};
 
-/// Action-icon size for the content header, in pixels.
-const ACTION_ICON: u32 = 18;
+/// Action-icon box size for the content header, in pixels. The glyph itself draws
+/// inset within this box (see `eink_ui::Icon`), so the visible mark is a bit
+/// smaller — this is the box the selection chip fills.
+const ACTION_ICON: u32 = 22;
 
 /// Build the status-bar header: `[SOUL AUDIO]  ····  [HH:MM] [battery]`.
 ///

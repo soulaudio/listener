@@ -99,7 +99,9 @@ fn corners(rect: Rectangle) -> (i32, i32, i32, i32) {
     (x0, y0, x1, y1)
 }
 
-/// `rect` shrunk by `i` px on every side (clamped to at least 1×1).
+/// `rect` shrunk by `i` px on every side (clamped to ≥ 1×1). The glyph is drawn in
+/// this inset rect so it carries a margin inside its box — the reference's airier
+/// proportions — while the selection chip fills the full box around it.
 #[allow(clippy::cast_sign_loss, clippy::cast_possible_wrap)]
 fn inset_rect(rect: Rectangle, i: i32) -> Rectangle {
     let i = i.max(0);
@@ -124,10 +126,11 @@ impl Widget for Icon {
         rect: Rectangle,
         theme: &Theme,
     ) -> Result<(), DrawError<D::Error>> {
-        // A focused icon inverts onto a filled rounded chip; the glyph then draws
-        // (in paper) into an inset rect so it sits padded within the chip. An
-        // unfocused icon draws its glyph directly in its role color.
-        let (g, color) = if self.selected {
+        // A focused icon's glyph stays exactly the same size; a filled rounded chip
+        // the size of the whole icon box is drawn behind it as a background (the
+        // glyph's own inset margin becomes the chip's padding), and the glyph is
+        // inverted (paper on ink). Unfocused draws the glyph in its role color.
+        let color = if self.selected {
             let radius = (rect.size.width / 4).max(2);
             RoundedRectangle::with_equal_corners(rect, Size::new(radius, radius).to_eg())
                 .into_styled(
@@ -136,15 +139,17 @@ impl Widget for Icon {
                         .build(),
                 )
                 .draw(target)?;
-            let inset = (rect.size.width / 6).max(2) as i32;
-            (inset_rect(rect, inset), theme.color(Role::Paper))
+            theme.color(Role::Paper)
         } else {
-            (rect, theme.color(self.role))
+            theme.color(self.role)
         };
+        // Draw the glyph inside a margin, so it reads at the reference's airier
+        // proportions (not edge-to-edge). Same inset whether or not it's selected.
+        let g = inset_rect(rect, (rect.size.width * 7 / 50).max(1) as i32);
         let fill = PrimitiveStyleBuilder::new().fill_color(color).build();
         let stroke = PrimitiveStyleBuilder::new()
             .stroke_color(color)
-            .stroke_width((g.size.height / 12).max(1))
+            .stroke_width((g.size.height / 10).max(1))
             .build();
         let (x0, y0, x1, y1) = corners(g);
         let w = g.size.width;
