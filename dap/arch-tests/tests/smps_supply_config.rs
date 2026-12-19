@@ -14,6 +14,11 @@ fn board_main() -> String {
     std::fs::read_to_string(p).expect("board-h7a3 src/main.rs")
 }
 
+fn bootloader_main() -> String {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bootloader/src/main.rs");
+    std::fs::read_to_string(p).expect("dap/bootloader src/main.rs")
+}
+
 #[test]
 fn the_firmware_configures_direct_smps_power() {
     let src = board_main();
@@ -40,6 +45,34 @@ fn the_firmware_configures_direct_smps_power() {
         "board-h7a3 must not call `embassy_stm32::init(Default::default())` — its LDO supply \
          default re-triggers the power deadlock on this direct-SMPS board. Build a `Config` and \
          set `DirectSMPS`. {}",
+        adr::SMPS_SUPPLY.see()
+    );
+}
+
+/// The bootloader (`dap/bootloader`) runs FIRST on every power-on and, because `PWR_CR3`
+/// is write-once per power-on, OWNS the supply config — the application's later write is
+/// ignored. So the SAME DirectSMPS rule applies to it, and even harder: a bootloader that
+/// leaves the LDO default collapses VCORE on the *next cold boot* and bricks the board
+/// (unreachable even connect-under-reset; recovery = BOOT0 ROM mass-erase). This is exactly
+/// the brick we hit: the first bootloader used `init(Default::default())` (LDO), survived on
+/// warm resets that kept the app's DirectSMPS, then bricked on the first user power-cycle.
+#[test]
+fn the_bootloader_configures_direct_smps_power() {
+    let src = bootloader_main();
+
+    assert!(
+        src.contains("SupplyConfig::DirectSMPS"),
+        "dap/bootloader must set `DirectSMPS`: it runs first and owns the write-once PWR_CR3, so \
+         any other value (incl. embassy's LDO default) collapses VCORE on the next cold boot and \
+         bricks the board before the application ever runs. {}",
+        adr::SMPS_SUPPLY.see()
+    );
+
+    assert!(
+        !src.contains("init(Default::default())"),
+        "dap/bootloader must not call `embassy_stm32::init(Default::default())` — the LDO supply \
+         default bricks this direct-SMPS board on cold boot (the exact brick that happened). \
+         Build a `Config` and set `DirectSMPS` before `init`. {}",
         adr::SMPS_SUPPLY.see()
     );
 }

@@ -1,0 +1,223 @@
+# CD - Soul Audio Listener Firmware Release
+#
+# Build the Listener firmware (embassy-boot bootloader + the application), package
+# the images, and publish a GitHub release the player's in-app updater consumes
+# (`soul-player-host::firmware_update` reads this repo's `releases/latest` tag; the
+# DFU flasher downloads the `.bin` asset). Modeled on soulaudio/player's
+# `cd-release.yml`: TAG-TRIGGERED, GUARDED (tag matches the firmware version and sits
+# on a green `main`), DRAFT -> verify -> PUBLISH, with SHA256SUMS.
+#
+# Cut a release:
+#   1. Bump `dap/core/Cargo.toml` version on main (it drives the firmware version +
+#      the USB `bcdDevice` via `dap_core::identity`), merge (CI must be green).
+#   2. Push a matching `vX.Y.Z` tag. This workflow builds, validates, and publishes.
+#   `dry_run: true` (the workflow_dispatch default) builds + validates + makes a DRAFT
+#   under a throwaway tag, then deletes it — use it on a branch before tagging.
+#
+# A HIL (hardware-in-the-loop) smoke test is NOT run here (GitHub's hosted runners
+# have no board). The self-hosted `ci-hardware.yml` runner owns that; this pipeline's
+# gate is a reproducible build + link + partition-fit + the firmware arch tests.
+#
+# Actions pinned to commit SHAs (supply-chain), matching ci-firmware.yml.
+
+name: CD - Firmware Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.3.0), must match dap/core/Cargo.toml. Empty + dry_run uses the manifest version."
+        required: false
+        type: string
+      dry_run:
+        description: "Build + validate + a throwaway DRAFT release (deleted after), publishing nothing."
+        required: false
+        type: boolean
+        default: true
+
+# One firmware release at a time; never cancel a publish half-way.
+concurrency:
+  group: firmware-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  # The product name, used for asset filenames (full name per the naming rule).
+  FW_NAME: soul-audio-listener
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Guard: the tag matches the firmware version and sits on main.
+  # ---------------------------------------------------------------------------
+  guard:
+    name: Guard
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      dry_run: ${{ steps.v.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Resolve + validate the tag
+        id: v
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          # The firmware version is dap/core's crate version (dap_core::identity
+          # derives the reported version + bcdDevice from CARGO_PKG_VERSION).
+          cargo_ver=$(grep -m1 '^version' dap/core/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            dry="${DRY_RUN:-true}"
+            tag="${INPUT_TAG}"
+            if [ -z "$tag" ]; then
+              [ "$dry" = "true" ] || { echo "::error::a tag is required unless dry_run is set"; exit 1; }
+              tag="v${cargo_ver}"
+            fi
+          else
+            dry="false"
+            tag="${GITHUB_REF_NAME}"
+          fi
+          ver="${tag#v}"
+
+          # Tag must match the firmware version, or the device reports a version that
+          # never matches the release (updates would never apply / always re-offer).
+          [ "$ver" = "$cargo_ver" ] || {
+            echo "::error::tag $tag implies $ver but dap/core/Cargo.toml is $cargo_ver — bump it and retag"; exit 1; }
+
+          # A real (non-dry) release must sit on main.
+          if [ "$dry" != "true" ]; then
+            sha=$(git rev-parse "$tag^{commit}") || { echo "::error::tag $tag does not exist"; exit 1; }
+            git merge-base --is-ancestor "$sha" origin/main 2>/dev/null \
+              || git branch -r --contains "$sha" | grep -q 'origin/main' \
+              || { echo "::error::$tag ($sha) is not on main"; exit 1; }
+          fi
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "dry_run=$dry" >> "$GITHUB_OUTPUT"
+          echo "Resolved: tag=$tag version=$ver dry_run=$dry"
+
+  # ---------------------------------------------------------------------------
+  # Build + package: bootloader + app -> .bin, size-check, SHA256SUMS.
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build + package firmware
+    needs: guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The dap/ workspace path-deps soul-audio-core as a repo sibling (pinned).
+      - uses: ./.github/actions/checkout-soul-audio-core
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv7em-none-eabihf
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            dap -> target
+            dap/bootloader -> target
+
+      - name: Install arm-none-eabi-objcopy (ELF -> raw .bin)
+        run: sudo apt-get update && sudo apt-get install -y binutils-arm-none-eabi
+
+      # The bootloader is its own workspace; it inherits the root .cargo/config
+      # (-Tlink.x -Tdefmt.x). It has no defmt, so pin RUSTFLAGS to -Tlink.x only to
+      # drop -Tdefmt.x (and dedupe if a parent config also supplies it).
+      - name: Build bootloader (release)
+        working-directory: dap/bootloader
+        env:
+          RUSTFLAGS: "-C link-arg=-Tlink.x"
+        run: cargo build --release --target thumbv7em-none-eabihf
+
+      # board-h7a3/.cargo/config overrides linker=rust-lld; build from its dir so the
+      # right config wins (same as ci-firmware.yml's build-board-h7a3 job).
+      - name: Build application (release, hardware)
+        working-directory: dap/board-h7a3
+        run: cargo build --release --target thumbv7em-none-eabihf --features hardware
+
+      - name: Package images (objcopy + size-check + checksums)
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          set -euo pipefail
+          out="dist"; mkdir -p "$out"
+          bl_elf="dap/bootloader/target/thumbv7em-none-eabihf/release/dap-bootloader"
+          app_elf="dap/target/thumbv7em-none-eabihf/release/board-h7a3"
+
+          bl_bin="$out/${FW_NAME}-bootloader-v${VERSION}.bin"
+          app_bin="$out/${FW_NAME}-fw-v${VERSION}.bin"
+          arm-none-eabi-objcopy -O binary "$bl_elf" "$bl_bin"
+          arm-none-eabi-objcopy -O binary "$app_elf" "$app_bin"
+          cp "$bl_elf" "$out/${FW_NAME}-bootloader-v${VERSION}.elf"
+          cp "$app_elf" "$out/${FW_NAME}-fw-v${VERSION}.elf"
+
+          # Partition fit (memory.x): bootloader <= 128 KiB, ACTIVE app <= 768 KiB.
+          bl_sz=$(stat -c%s "$bl_bin"); app_sz=$(stat -c%s "$app_bin")
+          echo "bootloader: $bl_sz B (limit 131072)   app: $app_sz B (limit 786432)"
+          [ "$bl_sz" -le 131072 ] || { echo "::error::bootloader $bl_sz B > 128 KiB BOOTLOADER partition"; exit 1; }
+          [ "$app_sz" -le 786432 ] || { echo "::error::app $app_sz B > 768 KiB ACTIVE partition"; exit 1; }
+
+          ( cd "$out" && sha256sum *.bin *.elf > SHA256SUMS )
+          echo "=== packaged ==="; ls -la "$out"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: firmware-${{ needs.guard.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # Publish: GitHub release with the images + SHA256SUMS.
+  # ---------------------------------------------------------------------------
+  release:
+    name: Publish release
+    needs: [guard, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: firmware-${{ needs.guard.outputs.version }}
+          path: dist
+
+      - name: Create / publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.guard.outputs.tag }}
+          VERSION: ${{ needs.guard.outputs.version }}
+          DRY_RUN: ${{ needs.guard.outputs.dry_run }}
+        run: |
+          set -euo pipefail
+          notes="Soul Audio Listener firmware ${TAG}.
+
+          Over-USB update: the player's device manager flashes \`${FW_NAME}-fw-v${VERSION}.bin\`
+          (the application image) via USB DFU (embassy-boot A/B; automatic rollback on a
+          bad image). First-time / recovery flashing uses both \`-bootloader-\` (0x08000000)
+          and \`-fw-\` (0x08040000) images over ST-LINK. Verify with SHA256SUMS."
+
+          if [ "$DRY_RUN" = "true" ]; then
+            tag="ci-dryrun-${GITHUB_RUN_ID}"
+            echo "DRY RUN: draft release $tag (deleted after)"
+            gh release create "$tag" dist/* --draft --title "DRY RUN ${TAG}" --notes "$notes" --target "$GITHUB_SHA"
+            gh release delete "$tag" --yes --cleanup-tag
+            echo "dry-run draft created + deleted OK"
+          else
+            gh release create "$TAG" dist/* --title "Listener firmware ${TAG}" --notes "$notes"
+            echo "published $TAG"
+          fi
