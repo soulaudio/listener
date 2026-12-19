@@ -98,6 +98,56 @@ impl ButtonDecoder {
     }
 }
 
+/// Decodes a quadrature encoder's running hardware count into
+/// [`InputEvent::Rotate`] detent steps.
+///
+/// The board reads the timer's QEI counter each poll and feeds it here; the
+/// decoder tracks the wrap-safe delta over the 16-bit counter, accumulates
+/// sub-detent counts, and emits `Rotate(n)` once a whole detent (or more) has
+/// turned. Pure and host-testable — the timer read is the board's job.
+#[derive(Debug, Clone)]
+pub struct EncoderDecoder {
+    /// Hardware counts per mechanical detent (e.g. 4 for an x4-mode timer reading a
+    /// 1-cycle-per-detent EC11). Tuned per encoder on hardware.
+    counts_per_detent: i32,
+    last: u16,
+    accum: i32,
+}
+
+impl EncoderDecoder {
+    /// `counts_per_detent` = timer counts in one mechanical click (≥ 1).
+    #[must_use]
+    pub const fn new(counts_per_detent: i32) -> Self {
+        Self {
+            counts_per_detent,
+            last: 0,
+            accum: 0,
+        }
+    }
+
+    /// Feed the encoder's current running count. Returns `Rotate(n)` when the net
+    /// rotation since the last event crosses one or more detents (`n` sign =
+    /// direction); `None` for no movement or a sub-detent nudge.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+    pub fn update(&mut self, count: u16) -> Option<InputEvent> {
+        // Wrap-safe signed delta over the 16-bit counter: reinterpret the u16
+        // wrapping difference as i16 (so 0xFFFC reads as -4), then widen.
+        let delta = i32::from(count.wrapping_sub(self.last) as i16);
+        self.last = count;
+        if delta == 0 {
+            return None;
+        }
+        self.accum += delta;
+        let cpd = self.counts_per_detent.max(1);
+        let detents = self.accum / cpd;
+        if detents == 0 {
+            return None;
+        }
+        self.accum -= detents * cpd;
+        Some(InputEvent::Rotate(detents.clamp(-127, 127) as i8))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,5 +218,32 @@ mod tests {
         assert_eq!(d.update(true, 220), None);
         assert_eq!(d.update(false, 240), None);
         assert_eq!(d.update(false, 260), Some(InputEvent::Press)); // second
+    }
+
+    #[test]
+    fn encoder_emits_a_detent_per_four_counts() {
+        let mut e = EncoderDecoder::new(4);
+        assert_eq!(e.update(0), None);
+        assert_eq!(e.update(4), Some(InputEvent::Rotate(1)));
+        assert_eq!(e.update(6), None); // +2, sub-detent accumulates
+        assert_eq!(e.update(8), Some(InputEvent::Rotate(1))); // +2 more = one detent
+        assert_eq!(e.update(16), Some(InputEvent::Rotate(2))); // +8 = two detents at once
+    }
+
+    #[test]
+    fn encoder_decodes_reverse() {
+        let mut e = EncoderDecoder::new(4);
+        assert_eq!(e.update(0), None);
+        assert_eq!(e.update(8), Some(InputEvent::Rotate(2)));
+        assert_eq!(e.update(4), Some(InputEvent::Rotate(-1)));
+        assert_eq!(e.update(0), Some(InputEvent::Rotate(-1)));
+    }
+
+    #[test]
+    fn encoder_is_wrap_safe_across_the_16bit_counter() {
+        let mut e = EncoderDecoder::new(4);
+        assert_eq!(e.update(0), None);
+        assert_eq!(e.update(65_532), Some(InputEvent::Rotate(-1))); // -4, wrapped down
+        assert_eq!(e.update(0), Some(InputEvent::Rotate(1))); // +4, wrapped up
     }
 }

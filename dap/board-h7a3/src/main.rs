@@ -26,6 +26,7 @@ use embassy_stm32::mode::Blocking;
 use embassy_stm32::spi::mode::Master;
 use embassy_stm32::spi::{Config as SpiConfig, Spi};
 use embassy_stm32::time::Hertz;
+use embassy_stm32::timer::qei::{Config as QeiConfig, Qei, QeiMode};
 use embassy_time::{Delay, Duration, Timer};
 use embedded_hal_bus::spi::ExclusiveDevice;
 use embedded_sdmmc::{
@@ -632,11 +633,14 @@ async fn main(_spawner: Spawner) {
     // un-baked card has no `.soulidx` → `Err`, handled with a fixture fallback later.
     let index_source = storage.open_index_source();
 
-    // Controls input: the on-board B1 USER button on PC13, declared in
-    // `dap_hw_spec::devboard::CONTROLS` (ADR 0007 drift gate). B1 is active-HIGH, so
-    // `Pull::Down` + `is_high()` == pressed (see `controls::BoardControls`). This is
-    // the real GPIO `Controls` port replacing `StubControls`: a short press advances
-    // the list selection, a long press toggles the header toolbar (`App::map_input`).
+    // Controls input (the real GPIO `Controls` port, replacing `StubControls`): the
+    // HW-040 rotary encoder on TIM3 quadrature mode (A = PC6/CH1, B = PC7/CH2) with
+    // its active-low switch on PB15, plus the active-HIGH on-board B1 on PC13. All
+    // pins are declared in `dap_hw_spec::devboard::CONTROLS` (ADR 0007 drift gate).
+    // Rotate moves the list selection; a press advances / a long press toggles the
+    // header toolbar (`App::map_input`). Internal pull-ups on the encoder A/B are
+    // robust whether or not the HW-040 board carries its own; the switch (active-low)
+    // and B1 (active-high) pulls match their polarity.
     for dpin in devboard::CONTROLS {
         obs::info!(
             "board-h7a3: controls pin {=str} = {=str} ({=str})",
@@ -645,7 +649,18 @@ async fn main(_spawner: Spawner) {
             dpin.header
         );
     }
-    let board_controls = controls::BoardControls::new(Input::new(p.PC13, Pull::Down));
+    let qei_cfg = QeiConfig {
+        ch1_pull: Pull::Up,
+        ch2_pull: Pull::Up,
+        mode: QeiMode::Mode3, // x4 counting (both edges of both channels)
+        auto_reload: u16::MAX,
+    };
+    let qei = Qei::new(p.TIM3, p.PC6, p.PC7, qei_cfg);
+    let board_controls = controls::BoardControls::new(
+        qei,
+        Input::new(p.PB15, Pull::Up),   // encoder switch, active-low
+        Input::new(p.PC13, Pull::Down), // on-board B1, active-high
+    );
 
     // `init_with` (not `init`) so the large `App` is constructed in-place inside
     // `APP_CELL`'s storage rather than built on `main`'s stack and moved — the

@@ -258,6 +258,36 @@ timer**; PC6/PC7 are the only clean TIM3_CH1/CH2 pair broken out to a Zio header
 The push-switch (ENC_SW = the "scroll button" click) is a plain GPIO with
 firmware debounce (10–50 ms); the timer's encoder mode covers only A/B.
 
+#### Using an HW-040 / KY-040 module (the dev encoder on hand)
+The breakout actually being wired is an **HW-040** (a KY-040-family module: an EC11
+on a PCB with a 5-pin header **GND · + · SW · DT · CLK**, 20 detents/rev). It drops
+straight onto the encoder pins above:
+
+| HW-040 pin | Wire | → NUCLEO (CN10) | MCU config |
+|---|---|---|---|
+| CLK | yellow | **PC6** · D16 (TIM3_CH1) | input, pull-up |
+| DT  | green  | **PC7** · D21 (TIM3_CH2) | input, pull-up |
+| SW  | purple | **PB15** · D17 | input, pull-up (active-low) |
+| +   | grey   | **3V3 rail** (CN8 pin 7) — **NOT 5V** | — |
+| GND | brown  | **GND rail** (CN8 pin 11/13) | — |
+
+Module-specific notes (why this differs from the bare-EC11 row above):
+- **Power it from 3V3, never 5V.** The module is silk-labelled 5V, but it's a passive
+  encoder + resistors — at **3V3 its CLK/DT/SW swing 0–3V3, directly safe for the
+  STM32's 3.3 V pins** (no level shifter). Feeding 5V would push 5V onto PC6/PC7/PB15
+  through the pull-ups. (The "needs level shifting at 3.3 V" caveat in the module FAQ
+  is about driving a *5 V* MCU — the reverse of our case.)
+- **Pull-ups:** most HW-040 boards carry onboard **10 kΩ pull-ups on CLK/DT** (two SMD
+  resistors by those pins — clones vary) and usually **none on SW**. Enabling the MCU's
+  **internal pull-ups on all three** is correct either way (a parallel onboard pull-up
+  just lowers the effective resistance — harmless), so firmware uses `Pull::Up` on
+  PC6/PC7/PB15 regardless. Idle high; a turn/press pulls the line low (active-low — note
+  this is the *opposite* of B1).
+- **Bounce + detents:** HW-040 contacts bounce, and its detent rests on a full
+  quadrature cycle (the well-known "advances every other click" trait), so firmware
+  enables the **TIM3 input filter** and scales the raw count → detents; both tuned once
+  on hardware.
+
 ### Push-buttons (momentary, active-low)
 | Signal | STM32 | Zio (CN10) | AF / role | Wire |
 |---|---|---|---|---|
