@@ -206,9 +206,10 @@ impl Widget for Icon {
                 .draw(target)?;
             }
             Glyph::Grid => {
-                // Four filled squares in a 2×2 arrangement with an airy gap (the
-                // reference reads as four clearly-separated squares, not a block).
-                let gap = (w / 5).max(1);
+                // Four small filled squares in a 2×2 arrangement — the reference has
+                // the gap ≈ the square, so the squares read small and well-separated,
+                // not as a chunky block.
+                let gap = (w / 3).max(1);
                 let sq = (w.saturating_sub(gap) / 2).max(1);
                 let sq_h = (h.saturating_sub(gap) / 2).max(1);
                 for (dx, dy) in [
@@ -263,25 +264,30 @@ impl Widget for Icon {
                     .draw(target)?;
             }
             Glyph::Shuffle => {
-                // Two crossing diagonals with arrowheads on the right.
-                Line::new(Point::new(x0, y0), Point::new(x1, y1))
+                // Two crossing arrows, flatter than tall — the reference reads as two
+                // roughly-horizontal arrows crossing, not a square corner-to-corner X,
+                // with the heads on the right.
+                let dy = (h as i32) * 28 / 100;
+                let yt = ymid - dy;
+                let yb = ymid + dy;
+                Line::new(Point::new(x0, yb), Point::new(x1, yt))
                     .into_styled(stroke)
                     .draw(target)?;
-                Line::new(Point::new(x0, y1), Point::new(x1, y0))
+                Line::new(Point::new(x0, yt), Point::new(x1, yb))
                     .into_styled(stroke)
                     .draw(target)?;
-                let a = (w / 4).max(2) as i32;
+                let a = (w / 5).max(2) as i32;
                 Triangle::new(
-                    Point::new(x1, y1),
-                    Point::new(x1 - a, y1),
-                    Point::new(x1, y1 - a),
+                    Point::new(x1, yt),
+                    Point::new(x1 - a, yt),
+                    Point::new(x1, yt + a),
                 )
                 .into_styled(fill)
                 .draw(target)?;
                 Triangle::new(
-                    Point::new(x1, y0),
-                    Point::new(x1 - a, y0),
-                    Point::new(x1, y0 + a),
+                    Point::new(x1, yb),
+                    Point::new(x1 - a, yb),
+                    Point::new(x1, yb - a),
                 )
                 .into_styled(fill)
                 .draw(target)?;
