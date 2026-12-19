@@ -32,6 +32,58 @@
 use anyhow::{bail, Context, Result};
 use std::process::Command;
 
+/// Read `target.thumbv7em-none-eabihf.rustflags` from the repo-root
+/// `.cargo/config.toml` and join them into one `RUSTFLAGS` string.
+///
+/// Why the gate sets rustflags explicitly instead of relying on cargo's own
+/// config discovery: cargo walks CWD → filesystem root and **joins**
+/// `target.<triple>.rustflags` across every `.cargo/config.toml` it finds. When
+/// this repo is checked out as a git **worktree nested inside another checkout**
+/// (e.g. a `<repo>/.../worktrees/<id>/` layout, as some agent worktree tooling
+/// creates by default), cargo finds *two* root configs — the worktree's own and
+/// the parent checkout's — each carrying these flags, and joins them. `-Tlink.x`
+/// is then passed twice, so cortex-m-rt's `INCLUDE memory.x` runs twice and the
+/// board link dies with `rust-lld: region 'FLASH' already defined`. Passing these
+/// via `RUSTFLAGS` (which **replaces** config rustflags rather than joining) for
+/// the cross-build steps makes the gate immune to that nesting. `--target` is
+/// always explicit on those steps, so host build scripts never see `-Tlink.x`.
+///
+/// Reading the flags *from config at runtime* (rather than a hardcoded const)
+/// keeps a single source of truth: a flag later added to `.cargo/config.toml` is
+/// honored by the gate instead of being silently dropped by the replace.
+fn thumbv7em_rustflags() -> Result<String> {
+    // xtask's manifest dir is `<repo>/xtask`, so the root config is one up.
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../.cargo/config.toml");
+    let cfg = std::fs::read_to_string(path).with_context(|| format!("reading {path}"))?;
+    let section = cfg
+        .split_once("[target.thumbv7em-none-eabihf]")
+        .context("no [target.thumbv7em-none-eabihf] in .cargo/config.toml")?
+        .1
+        // Stop at the next top-level table so a later section's array isn't read.
+        .split("\n[")
+        .next()
+        .unwrap_or_default();
+    let arr = section
+        .split_once("rustflags = [")
+        .context("no rustflags array under [target.thumbv7em-none-eabihf]")?
+        .1
+        .split_once(']')
+        .context("unterminated rustflags array in .cargo/config.toml")?
+        .0;
+    // TOML array of double-quoted strings: the quoted contents are the
+    // odd-indexed segments of a split on `"`.
+    let flags: Vec<&str> = arr
+        .split('"')
+        .enumerate()
+        .filter(|(i, _)| i % 2 == 1)
+        .map(|(_, s)| s)
+        .collect();
+    if flags.is_empty() {
+        bail!("parsed no rustflags from .cargo/config.toml [target.thumbv7em-none-eabihf]");
+    }
+    Ok(flags.join(" "))
+}
+
 /// Run `cargo <args>` with the given working directory, streaming
 /// stdout/stderr directly (not captured) so output appears live.
 fn run_in(dir: &str, args: &[&str]) -> Result<()> {
@@ -39,6 +91,27 @@ fn run_in(dir: &str, args: &[&str]) -> Result<()> {
     let status = Command::new("cargo")
         .args(args)
         .current_dir(dir)
+        .status()
+        .with_context(|| format!("spawning `cargo {}` in {dir}", args.join(" ")))?;
+    if !status.success() {
+        bail!("`cargo {}` failed in {dir} ({status})", args.join(" "));
+    }
+    Ok(())
+}
+
+/// Like [`run_in`], but pins `RUSTFLAGS` to `rustflags` so the thumbv7em linker
+/// script is passed exactly once regardless of how many `.cargo/config.toml`
+/// ancestors cargo merged. Use for every `--target thumbv7em-none-eabihf`
+/// invocation; pass the value from [`thumbv7em_rustflags`].
+fn run_in_target(dir: &str, args: &[&str], rustflags: &str) -> Result<()> {
+    println!(
+        "+ (cd {dir} && RUSTFLAGS=\"{rustflags}\" cargo {})",
+        args.join(" ")
+    );
+    let status = Command::new("cargo")
+        .args(args)
+        .current_dir(dir)
+        .env("RUSTFLAGS", rustflags)
         .status()
         .with_context(|| format!("spawning `cargo {}` in {dir}", args.join(" ")))?;
     if !status.success() {
@@ -99,7 +172,8 @@ pub fn precommit() -> Result<()> {
 /// hardware setup described in `dap/board-h7a3`'s README.
 pub fn verify() -> Result<()> {
     precommit()?;
-    run_in(
+    let rf = thumbv7em_rustflags()?;
+    run_in_target(
         "dap",
         &[
             "clippy",
@@ -113,9 +187,10 @@ pub fn verify() -> Result<()> {
             "-D",
             "warnings",
         ],
+        &rf,
     )?;
     run_in("dap", &["test"])?;
-    run_in(
+    run_in_target(
         "dap",
         &[
             "build",
@@ -126,10 +201,40 @@ pub fn verify() -> Result<()> {
             "--features",
             "hardware",
         ],
+        &rf,
     )?;
     run_in("eink-ui", &["build"])?;
-    run_in("eink-ui", &["build", "--target", "thumbv7em-none-eabihf"])?;
+    run_in_target(
+        "eink-ui",
+        &["build", "--target", "thumbv7em-none-eabihf"],
+        &rf,
+    )?;
     run_in("eink-ui", &["test", "--features", "std"])?;
     println!("verify: OK");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::thumbv7em_rustflags;
+
+    /// The parser must extract the cortex-m-rt + defmt link scripts from the real
+    /// `.cargo/config.toml`. Asserts the critical flags are present rather than an
+    /// exact string, so legitimately adding a flag to config does NOT break this
+    /// (the gate reads config at runtime, so a new flag is honored, not dropped).
+    #[test]
+    fn reads_the_linker_rustflags_from_cargo_config() {
+        let rf = thumbv7em_rustflags().expect("parse .cargo/config.toml rustflags");
+        assert!(
+            rf.contains("-Tlink.x"),
+            "missing cortex-m-rt link.x: {rf:?}"
+        );
+        assert!(rf.contains("-Tdefmt.x"), "missing defmt.x: {rf:?}");
+        // Exactly one copy of each (the whole point — no accidental duplication).
+        assert_eq!(
+            rf.matches("-Tlink.x").count(),
+            1,
+            "duplicated link.x: {rf:?}"
+        );
+    }
 }

@@ -4,7 +4,11 @@
 # silently corrupting DMA buffers in AXI SRAM.
 # Install: cargo install flip-link
 linker = "flip-link"
-runner = "probe-rs run --chip STM32H743ZITx"
+# The board is a NUCLEO-H7A3ZI-Q (STM32H7A3ZIT6Q). The chip MUST match the real
+# part: flashing an H7A3 with the H743 flash algorithm corrupts the image (the
+# reset vector / initial SP come up wrong and the core locks up with a VECTTBL
+# HardFault before `main`). probe-rs 0.32 has the H7A3 target.
+runner = "probe-rs run --chip STM32H7A3ZITx"
 rustflags = [
   "-C", "link-arg=-Tlink.x",
   "-C", "link-arg=-Tdefmt.x",

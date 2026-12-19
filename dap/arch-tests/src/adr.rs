@@ -115,6 +115,16 @@ pub const SLICE_HEALTH: Adr = Adr {
     slug: "every-slice-has-a-health-check",
     title: "Every slice adapter implements HealthCheck; the doctor runs integration checks",
 };
+pub const USB_IDENTITY: Adr = Adr {
+    id: "0019",
+    slug: "usb-vendor-product-identity",
+    title: "USB vendor/product identity (pid.codes 0x1209; Test PID is prototype-only)",
+};
+pub const FIRMWARE_UPDATE_EMBASSY_BOOT: Adr = Adr {
+    id: "0020",
+    slug: "firmware-update-via-embassy-boot",
+    title: "Over-USB firmware update via embassy-boot A/B; the bootloader is the lone unsafe crate",
+};
 
 /// Every registered ADR. `every_adr_is_registered` holds this in 1:1 agreement
 /// with the `docs/adr/` corpus, the README index, and `tools/adr-paths.sh`.
@@ -137,4 +147,6 @@ pub const ALL: &[&Adr] = &[
     &SMPS_SUPPLY,
     &LOG_ONLY,
     &SLICE_HEALTH,
+    &USB_IDENTITY,
+    &FIRMWARE_UPDATE_EMBASSY_BOOT,
 ];

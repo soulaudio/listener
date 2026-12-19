@@ -1,0 +1,53 @@
+[package]
+name = "dap-bootloader"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "embassy-boot dual-bank A/B bootloader for the Soul Audio Listener (board-h7a3): power-fail-safe swap + trial boot + rollback for over-USB firmware update (#103)."
+
+# Standalone workspace on purpose: the bootloader ships its OWN memory.x (the
+# BOOTLOADER partition at flash start) which must not land on the linker search
+# path next to board-h7a3's memory.x. Not a dap/ member; built on its own.
+[workspace]
+
+# This is the ONE repo crate that is NOT `#![forbid(unsafe_code)]`: the
+# embassy-boot `bl.load` jump to the application is inherently unsafe (raw vector
+# fetch + stack-pointer set + jump), with no safe wrapper. It is isolated to this
+# tiny bootloader binary, exactly like cortex-m-rt's RAM scrub and the player's
+# window-icon crate. See docs/adr/0020 and the firmware-update design.
+
+[dependencies]
+# Published-crates line: embassy-boot-stm32 0.8 -> embassy-boot 0.7 -> embassy-sync
+# 0.8, so the Mutex we pass to from_linkerfile_blocking MUST come from embassy-sync
+# 0.8 (the embassy git example uses newer path deps on 0.9; crates.io is on 0.8).
+embassy-stm32 = { version = "0.6", features = ["stm32h7a3zi", "time-driver-any"] }
+embassy-boot-stm32 = { version = "0.8" }
+embassy-sync = { version = "0.8" }
+# DFU-receive mode: when the app marked the STATE for DFU, enumerate as a USB DFU
+# device and receive the new image into the DFU partition. embassy-usb-dfu's `dfu`
+# feature is the bootloader side; `block_on` (embassy-futures) runs the USB device
+# without an async executor. embassy-time (+ time-driver-any above) backs the USB
+# stack's timing.
+embassy-time = { version = "0.5" }
+embassy-futures = { version = "0.1" }
+embassy-usb = { version = "0.6", default-features = false }
+embassy-usb-dfu = { version = "0.3", features = ["dfu", "cortex-m"] }
+# zero-init-ram: the H7A3's AXI SRAM is ECC-protected; a read of uninitialized
+# ECC RAM bus-faults on cold boot (AN5342). cortex-m-rt scrubs it in reset asm
+# before Rust runs, same reason board-h7a3 enables it.
+cortex-m-rt = { version = "0.7", features = ["zero-init-ram"] }
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+defmt = { version = "1", optional = true }
+defmt-rtt = { version = "1", optional = true }
+
+[features]
+defmt = ["dep:defmt", "dep:defmt-rtt", "embassy-boot-stm32/defmt", "embassy-stm32/defmt"]
+
+[profile.dev]
+opt-level = "z"
+
+[profile.release]
+opt-level = "s"
+# debug = 2 so a fault in the bootloader can be symbolized over RTT/probe-rs
+# (matches embassy's boot examples); debug info is not flashed, only the ELF.
+debug = 2

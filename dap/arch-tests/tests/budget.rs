@@ -701,20 +701,86 @@ fn linker_script_regions_match_the_rust_memory_map() {
             })
     }
 
-    let flash = region(MEMORY_X, "FLASH").expect("memory.x should declare a FLASH region");
+    let bootloader =
+        region(MEMORY_X, "BOOTLOADER").expect("memory.x should declare a BOOTLOADER partition");
+    let bl_state = region(MEMORY_X, "BOOTLOADER_STATE")
+        .expect("memory.x should declare a BOOTLOADER_STATE partition");
+    let active =
+        region(MEMORY_X, "FLASH").expect("memory.x should declare a FLASH (ACTIVE) region");
+    let dfu = region(MEMORY_X, "DFU").expect("memory.x should declare a DFU partition");
     let ram = region(MEMORY_X, "RAM").expect("memory.x should declare a RAM region");
     let ahb = region(MEMORY_X, "AHB_SRAM").expect("memory.x should declare an AHB_SRAM region");
 
-    println!("memory.x FLASH    : {:#010x} {} B", flash.0, flash.1);
-    println!("memory.x RAM      : {:#010x} {} B", ram.0, ram.1);
-    println!("memory.x AHB_SRAM : {:#010x} {} B", ahb.0, ahb.1);
+    let end = |r: (u64, usize)| r.0 + r.1 as u64;
+    println!(
+        "memory.x BOOTLOADER       : {:#010x} {} B",
+        bootloader.0, bootloader.1
+    );
+    println!(
+        "memory.x BOOTLOADER_STATE : {:#010x} {} B",
+        bl_state.0, bl_state.1
+    );
+    println!(
+        "memory.x FLASH (ACTIVE)   : {:#010x} {} B",
+        active.0, active.1
+    );
+    println!("memory.x DFU              : {:#010x} {} B", dfu.0, dfu.1);
+    println!("memory.x RAM              : {:#010x} {} B", ram.0, ram.1);
+    println!("memory.x AHB_SRAM         : {:#010x} {} B", ahb.0, ahb.1);
 
+    // Flash is partitioned for the embassy-boot A/B update scheme (issue #103),
+    // so memory.x's FLASH is the ACTIVE slot the app links into, NOT the whole
+    // part. memory_map::FLASH stays the part's *total* flash (a hardware fact).
+    // Pin that the partitions start at the flash base, link the app where the
+    // bootloader jumps (0x08040000), do not overlap, and all fit inside 2 MB.
+    const FLASH_BASE: u64 = 0x0800_0000;
     assert_eq!(
-        flash.1,
-        memory_map::FLASH,
-        "memory.x FLASH ({} B) must match memory_map::FLASH ({} B)",
-        flash.1,
+        bootloader.0, FLASH_BASE,
+        "BOOTLOADER must start at the flash base"
+    );
+    assert_eq!(
+        active.0, 0x0804_0000,
+        "the app (FLASH/ACTIVE) must link at 0x08040000, where the bootloader jumps"
+    );
+    assert!(
+        end(bootloader) <= bl_state.0,
+        "BOOTLOADER ({:#x}..{:#x}) overlaps BOOTLOADER_STATE ({:#x})",
+        bootloader.0,
+        end(bootloader),
+        bl_state.0
+    );
+    assert!(
+        end(bl_state) <= active.0,
+        "BOOTLOADER_STATE ({:#x}..{:#x}) overlaps ACTIVE ({:#x})",
+        bl_state.0,
+        end(bl_state),
+        active.0
+    );
+    assert!(
+        end(active) <= dfu.0,
+        "ACTIVE ({:#x}..{:#x}) overlaps DFU ({:#x})",
+        active.0,
+        end(active),
+        dfu.0
+    );
+    assert!(
+        end(dfu) <= FLASH_BASE + memory_map::FLASH as u64,
+        "DFU ({:#x}..{:#x}) must fit within the part's {} B flash",
+        dfu.0,
+        end(dfu),
         memory_map::FLASH
+    );
+    // embassy-boot's copy-swap requires DFU to be at least one erase page LARGER
+    // than ACTIVE (it uses the extra page as swap scratch) — its own
+    // `assert_partitions` panics otherwise, which bricks the bootloader at boot.
+    // The H7A3's flash erase sector is 8 KB; pin the margin so an equal-size DFU
+    // (the bug this caught on first silicon) fails here instead of on hardware.
+    const H7A3_ERASE_PAGE: usize = 8 * 1024;
+    assert!(
+        dfu.1 >= active.1 + H7A3_ERASE_PAGE,
+        "DFU ({} B) must exceed ACTIVE ({} B) by >= one 8K erase page (embassy-boot swap scratch)",
+        dfu.1,
+        active.1
     );
 
     // Base addresses are the datasheet's, and getting one wrong puts statics at

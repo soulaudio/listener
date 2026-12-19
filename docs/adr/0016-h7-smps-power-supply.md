@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14
-- Enforced by: `the_firmware_configures_direct_smps_power` (`dap/arch-tests/tests/smps_supply_config.rs`); plus the on-hardware boot + reconnect
+- Enforced by: `the_firmware_configures_direct_smps_power` + `the_bootloader_configures_direct_smps_power` (`dap/arch-tests/tests/smps_supply_config.rs`); plus the on-hardware boot + reconnect
 
 ## Context
 
@@ -54,3 +54,24 @@ power-scheme facts + sources are in
 Sources: UM2408 Rev 6 §7.4.8 (Table 10, Figures 13–15); ST FAQ *"Unable to connect to
 STM32H7 devices"* + *"recover … after a power configuration deadlock"*; embassy-stm32
 `rcc::SupplyConfig` (`DirectSMPS` = `PWR_DIRECT_SMPS_SUPPLY`).
+
+## Update — the bootloader owns the supply config (2026-12-18, firmware-update #103)
+
+The over-USB firmware update (ADR 0020) adds a separate `dap/bootloader` binary flashed at
+`0x08000000` that runs **first** on every reset. Because `PWR_CR3` is write-once per
+power-on, **the bootloader — not the application — now owns the supply write**: whatever the
+bootloader sets wins, and the application's later `DirectSMPS` write is silently ignored.
+
+This bit exactly as predicted. The first bootloader used `embassy_stm32::init(Default::default())`
+(LDO). It *appeared* to work because every test used warm resets (`probe-rs reset`/`run`) that
+preserved the DirectSMPS value an earlier app boot had written — but the first real **cold
+power-cycle** cleared `PWR_CR3`, the bootloader wrote LDO first, VCORE collapsed, and the board
+went "Unable to get core ID", unreachable even connect-under-reset. Recovered via the BOOT0 ROM
+mass-erase above. The fix: the bootloader sets `DirectSMPS` itself (same three lines as the app)
+before `init`. Web-research cross-check (UM2408 / ST community / embassy `rcc/h.rs`) re-confirmed
+DirectSMPS = Supply Config 2 = the board's default wiring. `the_bootloader_configures_direct_smps_power`
+now pins it so no bootloader refactor can reintroduce the cold-boot brick.
+
+**Rule for anything flashed at the reset vector:** set `DirectSMPS` before `init`, and never
+`init(Default::default())`. Warm/system resets are brick-safe (PWR_CR3 persists); only a cold
+power-on with a wrong value at the reset vector bricks.

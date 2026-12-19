@@ -26,12 +26,25 @@ use embassy_stm32::mode::Blocking;
 use embassy_stm32::spi::mode::Master;
 use embassy_stm32::spi::{Config as SpiConfig, Spi};
 use embassy_stm32::time::Hertz;
+use embassy_stm32::usb;
+use embassy_stm32::{bind_interrupts, peripherals, Peri};
 use embassy_time::{Delay, Duration, Timer};
+use embassy_usb::driver::{Endpoint, EndpointIn, EndpointOut};
+use embassy_usb::msos::{self, windows_version};
+use embassy_usb::{Builder, UsbDevice};
+// Over-USB firmware update, app side (#103, ADR 0020).
+use core::cell::RefCell;
+use embassy_boot_stm32::{AlignedBuffer, BlockingFirmwareState, FirmwareUpdaterConfig};
+use embassy_embedded_hal::flash::partition::BlockingPartition;
+use embassy_stm32::flash::{Flash, WRITE_SIZE};
+use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
 use embedded_hal_bus::spi::ExclusiveDevice;
 use embedded_sdmmc::{
-    Block, BlockDevice, BlockIdx, SdCard, ShortFileName, TimeSource, Timestamp, VolumeIdx,
+    Block, BlockDevice, BlockIdx, Mode, SdCard, ShortFileName, TimeSource, Timestamp, VolumeIdx,
     VolumeManager,
 };
+use msc_scsi::{Action, Cbw, CswStatus, Scsi};
 use static_cell::StaticCell;
 
 use dap_core::app::{App, AppConfig};
@@ -48,6 +61,592 @@ use storage_fat32::SdStorage;
 
 #[cfg(feature = "bench")]
 mod bench;
+
+// ---------------------------------------------------------------------------
+// USB device identity (#100): enumerate over CN13 (OTG-FS, PA11=DM / PA12=DP) as
+// "Soul Audio Listener" with the identity VID/PID/serial/bcdDevice. The descriptor
+// values come from `dap_core::identity` (the host-tested source of truth), so the
+// board and the golden tests agree by construction. Spawned BEFORE storage so
+// enumeration is independent of the hand-wired (flaky) SD bus. The 48 MHz USB
+// kernel clock is HSI48 (set in `main`'s RCC config; the board has no HSE).
+// ---------------------------------------------------------------------------
+// The H7A3 has a single USB OTG instance named `USB_OTG_HS` in the PAC; on this
+// board its PA11/PA12 pads run the embedded **full-speed** PHY (CN13), so it is
+// driven via `new_fs` even though the peripheral/IRQ carry the `HS` name.
+bind_interrupts!(struct Irqs {
+    OTG_HS => usb::InterruptHandler<peripherals::USB_OTG_HS>;
+});
+
+type UsbDriver = usb::Driver<'static, peripherals::USB_OTG_HS>;
+
+static USB_EP_OUT: StaticCell<[u8; 256]> = StaticCell::new();
+static USB_CONFIG_DESC: StaticCell<[u8; 256]> = StaticCell::new();
+static USB_BOS_DESC: StaticCell<[u8; 256]> = StaticCell::new();
+// 512, not 256: the MS-OS 2.0 descriptor now carries TWO WinUSB function subsets
+// (the vendor interface AND the DFU runtime interface, #103), ~160 B each — more
+// than 256. embassy panics "MS OS descriptor buffer full" if this is too small.
+static USB_MSOS_DESC: StaticCell<[u8; 512]> = StaticCell::new();
+static USB_CONTROL_BUF: StaticCell<[u8; 128]> = StaticCell::new();
+static USB_SERIAL: StaticCell<heapless::String<{ dap_core::identity::SERIAL_LEN }>> =
+    StaticCell::new();
+/// bMS vendor request id the host uses to fetch the MS-OS-2.0 descriptor set.
+const MSOS_VENDOR_CODE: u8 = 0x01;
+/// bVendorCode advertised in the WebUSB BOS capability (the GET-URL request id).
+/// MUST differ from [`MSOS_VENDOR_CODE`]. No URL handler is wired (iLandingPage
+/// = 0), so the host never issues it; it only populates the capability.
+const WEBUSB_VENDOR_CODE: u8 = 0x02;
+
+/// A stable device-interface GUID for the vendor interface, registered via an
+/// MS-OS-2.0 registry-property feature. `CompatibleId = WINUSB` alone makes
+/// Windows BIND WinUSB (Device Manager shows the device), but the WinUSB API and
+/// the player's `nusb` client open an interface by its `DeviceInterfaceGUIDs`
+/// registry value; without one, `claim_interface` fails with "Could not find
+/// DeviceInterfaceGUIDs in registry". The exact GUID is arbitrary but must be
+/// stable (one random v4 GUID, minted once).
+const VENDOR_INTERFACE_GUID: &str = "{AAE4FE36-C75A-43C9-8338-A2D7190E673E}";
+
+/// WebUSB Platform Capability payload (the bytes after the BOS dev-capability
+/// header that `bos_capability` prepends): 1 reserved + the 16-byte WebUSB
+/// platform UUID (3408b638-09a9-47a0-8bfd-a0768815b665) + bcdVersion 1.0 +
+/// bVendorCode + iLandingPage(0). Mirrors embassy's `web_usb` class bytes.
+const WEBUSB_BOS_CAP: [u8; 21] = [
+    0x00, // reserved
+    0x38,
+    0xb6,
+    0x08,
+    0x34,
+    0xa9,
+    0x09,
+    0xa0,
+    0x47,
+    0x8b,
+    0xfd,
+    0xa0,
+    0x76,
+    0x88,
+    0x15,
+    0xb6,
+    0x65,
+    0x00,
+    0x01, // bcdVersion of WebUSB = 1.0
+    WEBUSB_VENDOR_CODE,
+    0x00, // iLandingPage: none
+];
+
+/// Run the USB device stack forever — its own task so it runs concurrently with
+/// the storage bring-up and the `firmware::step` run loop.
+#[embassy_executor::task]
+async fn usb_task(mut device: UsbDevice<'static, UsbDriver>) -> ! {
+    device.run().await
+}
+
+/// The bulk endpoints of the MSC interface, named via the driver's associated
+/// types (the concrete OTG endpoint type is not worth spelling out).
+type MscEpIn = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointIn;
+type MscEpOut = <UsbDriver as embassy_usb::driver::Driver<'static>>::EndpointOut;
+
+/// Live device status the vendor control handler (#105) reports to the player.
+/// USB enumerates before the SD mounts, so the handler reads these atomics rather
+/// than capturing state at build time; `main` updates them after `mount_sd`.
+static DEV_SD_PRESENT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static DEV_SD_MOUNTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static DEV_MSC_ACTIVE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static DEV_FS_ERROR: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static DEV_BLOCK_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// Free space in 512-byte sectors, or `u32::MAX` when unknown (the vendor Storage
+/// response then reports free as `FREE_UNKNOWN`). Set after mount from the FAT32
+/// FSInfo hint (see `sd_free_sectors`).
+static DEV_FREE_SECTORS: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(u32::MAX);
+
+static MSC_CONTROL: StaticCell<MscControl> = StaticCell::new();
+static VENDOR_CONTROL: StaticCell<VendorControl> = StaticCell::new();
+
+// --- Over-USB firmware update: app-side DFU runtime interface (#103, ADR 0020) ---
+// The USB device (hence the vendor handler holding the FirmwareState) outlives
+// `start_usb`, so the flash accessor and the magic scratch live in `StaticCell`s —
+// the same pattern as MSC_CONTROL / VENDOR_CONTROL. The update is driven over the
+// vendor interface's `EnterDfu` command, so there is no embassy-usb-dfu runtime
+// interface (a 2nd WinUSB interface breaks Windows composite enumeration).
+type DfuFlash = Flash<'static, embassy_stm32::flash::Blocking>;
+type DfuFlashMutex = BlockingMutex<NoopRawMutex, RefCell<DfuFlash>>;
+type DfuStatePartition = BlockingPartition<'static, NoopRawMutex, DfuFlash>;
+type AppFirmwareState = BlockingFirmwareState<'static, DfuStatePartition>;
+
+static DFU_FLASH: StaticCell<DfuFlashMutex> = StaticCell::new();
+static DFU_MAGIC: StaticCell<AlignedBuffer<WRITE_SIZE>> = StaticCell::new();
+
+/// Handles the two MSC class control requests on the mass-storage interface:
+/// **GET MAX LUN** (bRequest 0xFE → report one logical unit) and **Bulk-Only
+/// Mass Storage Reset** (0xFF → acknowledge). `usbstor`/the OS issues GET MAX LUN
+/// *before* any CBW; with no response embassy stalls it and the disk never
+/// initialises (the drive is recognized but stays offline).
+struct MscControl {
+    iface: u8,
+}
+impl embassy_usb::Handler for MscControl {
+    fn control_in<'a>(
+        &'a mut self,
+        req: embassy_usb::control::Request,
+        buf: &'a mut [u8],
+    ) -> Option<embassy_usb::control::InResponse<'a>> {
+        use embassy_usb::control::{InResponse, Recipient, RequestType};
+        if req.request_type == RequestType::Class
+            && req.recipient == Recipient::Interface
+            && req.index as u8 == self.iface
+            && req.request == 0xFE
+        {
+            buf[0] = 0; // bMaxLUN = 0 → a single logical unit
+            return Some(InResponse::Accepted(&buf[..1]));
+        }
+        None
+    }
+    fn control_out(
+        &mut self,
+        req: embassy_usb::control::Request,
+        _data: &[u8],
+    ) -> Option<embassy_usb::control::OutResponse> {
+        use embassy_usb::control::{OutResponse, Recipient, RequestType};
+        if req.request_type == RequestType::Class
+            && req.recipient == Recipient::Interface
+            && req.index as u8 == self.iface
+            && req.request == 0xFF
+        {
+            return Some(OutResponse::Accepted);
+        }
+        None
+    }
+}
+
+/// Answers the player's vendor control-IN requests on the WinUSB vendor interface
+/// (#105): protocol version, device identity, storage, and diagnostics, serialized
+/// with the shared `soul_usb_protocol` types. Pure reads of compile-time identity
+/// and the live `DEV_*` status atomics, so it stays fast enough for the control
+/// pipe. The command codes (0x10+) sit clear of the MS-OS (0x01) and WebUSB (0x02)
+/// device-level vendor requests embassy answers.
+struct VendorControl {
+    iface: u8,
+    /// Held so the `EnterDfu` command can mark the bootloader STATE for a firmware
+    /// update (#103) before resetting. `mark_booted` was already called at startup.
+    fw_state: AppFirmwareState,
+}
+impl embassy_usb::Handler for VendorControl {
+    fn control_in<'a>(
+        &'a mut self,
+        req: embassy_usb::control::Request,
+        buf: &'a mut [u8],
+    ) -> Option<embassy_usb::control::InResponse<'a>> {
+        use embassy_usb::control::{InResponse, Recipient, RequestType};
+        if req.request_type != RequestType::Vendor
+            || req.recipient != Recipient::Interface
+            || req.index as u8 != self.iface
+        {
+            return None;
+        }
+        let cmd = soul_usb_protocol::Command::from_u8(req.request)?;
+        // One scratch big enough for the largest response (DeviceInfo, 23 bytes).
+        let mut scratch = [0u8; 32];
+        let n = match cmd {
+            soul_usb_protocol::Command::ProtocolVersion => {
+                let b = soul_usb_protocol::protocol_version_bytes();
+                scratch[..b.len()].copy_from_slice(&b);
+                b.len()
+            }
+            soul_usb_protocol::Command::DeviceInfo => {
+                let b = device_info().to_bytes();
+                scratch[..b.len()].copy_from_slice(&b);
+                b.len()
+            }
+            soul_usb_protocol::Command::Storage => {
+                let b = storage_status().to_bytes();
+                scratch[..b.len()].copy_from_slice(&b);
+                b.len()
+            }
+            soul_usb_protocol::Command::Status => {
+                let b = health_status().to_bytes();
+                scratch[..b.len()].copy_from_slice(&b);
+                b.len()
+            }
+            soul_usb_protocol::Command::EnterDfu => {
+                // Mark the bootloader STATE for DFU and reboot into it (#103). Returns
+                // no data — the host's transfer fails as the device resets. mark_dfu +
+                // sys_reset are both safe, so the crate stays `#![forbid(unsafe_code)]`.
+                if self.fw_state.mark_dfu().is_ok() {
+                    obs::info!("dfu: EnterDfu — resetting into bootloader DFU mode");
+                    cortex_m::peripheral::SCB::sys_reset();
+                }
+                obs::error!("dfu: mark_dfu failed; staying in application mode");
+                return None;
+            }
+        };
+        if buf.len() < n {
+            return None;
+        }
+        buf[..n].copy_from_slice(&scratch[..n]);
+        Some(InResponse::Accepted(&buf[..n]))
+    }
+}
+
+/// The device-identity response (#105): firmware semver + git provenance from
+/// `dap_core::identity`, the model, and the protocol version.
+fn device_info() -> soul_usb_protocol::DeviceInfo {
+    use dap_core::identity;
+    let v = identity::FirmwareVersion::current();
+    let (fw_major, fw_minor, fw_patch) = identity::semver_triple();
+    let mut git_short = [0u8; soul_usb_protocol::GIT_SHORT_LEN];
+    if let Some(sha) = v.git_sha {
+        let bytes = sha.as_bytes();
+        let n = bytes.len().min(soul_usb_protocol::GIT_SHORT_LEN);
+        git_short[..n].copy_from_slice(&bytes[..n]);
+    }
+    soul_usb_protocol::DeviceInfo {
+        protocol_version: soul_usb_protocol::PROTOCOL_VERSION,
+        fw_major,
+        fw_minor,
+        fw_patch,
+        fw_dirty: v.git_dirty,
+        model: soul_usb_protocol::Model::Listener,
+        hw_rev: 0,
+        git_short,
+    }
+}
+
+/// The storage response (#105): presence + total from the live block count. Free
+/// space needs a FAT scan the control pipe cannot afford, so it is reported
+/// unknown ([`soul_usb_protocol::Storage::FREE_UNKNOWN`]) until a cached
+/// computation lands (a later refinement).
+fn storage_status() -> soul_usb_protocol::Storage {
+    use core::sync::atomic::Ordering::Relaxed;
+    let blocks = DEV_BLOCK_COUNT.load(Relaxed) as u64;
+    let free_sectors = DEV_FREE_SECTORS.load(Relaxed);
+    let free_bytes = if free_sectors == u32::MAX {
+        soul_usb_protocol::Storage::FREE_UNKNOWN
+    } else {
+        u64::from(free_sectors) * msc_scsi::BLOCK_SIZE as u64
+    };
+    soul_usb_protocol::Storage {
+        present: DEV_SD_PRESENT.load(Relaxed),
+        total_bytes: blocks * msc_scsi::BLOCK_SIZE as u64,
+        free_bytes,
+    }
+}
+
+/// The diagnostics response (#105), read from the live `DEV_*` status atomics.
+fn health_status() -> soul_usb_protocol::Status {
+    use core::sync::atomic::Ordering::Relaxed;
+    soul_usb_protocol::Status {
+        sd_present: DEV_SD_PRESENT.load(Relaxed),
+        sd_mounted: DEV_SD_MOUNTED.load(Relaxed),
+        usb_mass_storage_active: DEV_MSC_ACTIVE.load(Relaxed),
+        filesystem_error: DEV_FS_ERROR.load(Relaxed),
+    }
+}
+
+/// Write a Command Status Wrapper back to the host on the bulk-IN endpoint.
+async fn send_csw(ep_in: &mut MscEpIn, tag: u32, residue: u32, status: CswStatus) {
+    let mut csw = [0u8; msc_scsi::CSW_LEN];
+    msc_scsi::write_csw(tag, residue, status, &mut csw);
+    let _ = ep_in.write_transfer(&csw, false).await;
+}
+
+/// USB Mass Storage (#102): the Bulk-Only Transport pump, read-write.
+///
+/// Reads a CBW from bulk-OUT, dispatches it through the host-tested `msc-scsi`
+/// core, performs the data phase (small responses, or raw SD blocks via
+/// `vm.device()`), and returns a CSW on bulk-IN. READ(10) is served from the SD and
+/// WRITE(10) writes to it. The host's OS filesystem driver is the single owner of the
+/// FAT while the drive is mounted; the firmware does only raw LBA block I/O and keeps
+/// no concurrent FAT cache, so host writes have no second writer to corrupt against.
+/// (A later App playback loop that reads the FAT will need an explicit owner handoff.)
+#[embassy_executor::task]
+async fn msc_task(
+    mut ep_in: MscEpIn,
+    mut ep_out: MscEpOut,
+    vm: &'static DevVolumeMgr,
+    block_count: u32,
+) -> ! {
+    let mut scsi = Scsi::new(block_count);
+    obs::info!(
+        "msc: ready (read-write) {=u32} blocks (~{=u32} MB)",
+        block_count,
+        block_count / 2048
+    );
+    let mut cbw_buf = [0u8; 64];
+    // Up to 16 blocks (8 KiB) per SD multi-block read — far fewer blocking SPI
+    // commands than reading one block at a time, so bulk-IN doesn't crawl while
+    // the host does 64 KiB READ(10)s.
+    const CHUNK: usize = 16;
+    let mut chunk: [Block; CHUNK] = core::array::from_fn(|_| Block::new());
+    loop {
+        ep_out.wait_enabled().await;
+        let n = match ep_out.read(&mut cbw_buf).await {
+            Ok(n) => n,
+            Err(_) => continue,
+        };
+        let Some(cbw) = Cbw::parse(&cbw_buf[..n]) else {
+            // Not a valid CBW — resync on the next packet (bring-up tolerant).
+            continue;
+        };
+        match scsi.dispatch(&cbw) {
+            Action::DataIn(data) => {
+                let send = (data.len() as u32).min(cbw.data_transfer_len) as usize;
+                let _ = ep_in.write_transfer(&data[..send], false).await;
+                send_csw(
+                    &mut ep_in,
+                    cbw.tag,
+                    cbw.data_transfer_len - send as u32,
+                    CswStatus::Passed,
+                )
+                .await;
+            }
+            Action::Read { lba, blocks } => {
+                let mut ok = lba.saturating_add(blocks) <= block_count;
+                let mut cur = lba;
+                let mut remaining = blocks;
+                'read: while ok && remaining > 0 {
+                    let n = remaining.min(CHUNK as u32) as usize;
+                    if vm
+                        .device(|dev| dev.read(&mut chunk[..n], BlockIdx(cur)))
+                        .is_err()
+                    {
+                        ok = false;
+                        break;
+                    }
+                    for b in &chunk[..n] {
+                        if ep_in.write_transfer(&b.contents, false).await.is_err() {
+                            ok = false;
+                            break 'read;
+                        }
+                    }
+                    cur += n as u32;
+                    remaining -= n as u32;
+                }
+                let status = if ok {
+                    CswStatus::Passed
+                } else {
+                    CswStatus::Failed
+                };
+                send_csw(&mut ep_in, cbw.tag, 0, status).await;
+            }
+            Action::Write { lba, blocks } => {
+                // Receive the host's data-out as whole 512-byte blocks and write them
+                // to the SD at `lba`. The host's OS filesystem driver is the SINGLE
+                // owner of the FAT while the drive is mounted; the firmware does only
+                // raw LBA block writes here and holds no concurrent FAT cache (the one
+                // reader is this same task, and the App has no playback FAT loop yet),
+                // so there is no second writer to corrupt against. Mirrors READ(10)'s
+                // 16-block chunking in reverse.
+                let mut ok = lba.saturating_add(blocks) <= block_count;
+                let mut cur = lba;
+                let mut remaining = blocks;
+                'write: while ok && remaining > 0 {
+                    let n = remaining.min(CHUNK as u32) as usize;
+                    // Fill `n` blocks from bulk-OUT, one max-packet read at a time
+                    // (512 is a multiple of the 64-byte FS packet, so blocks never
+                    // split across a read).
+                    for b in chunk[..n].iter_mut() {
+                        let mut filled = 0usize;
+                        while filled < msc_scsi::BLOCK_SIZE as usize {
+                            match ep_out.read(&mut b.contents[filled..]).await {
+                                Ok(0) | Err(_) => {
+                                    ok = false;
+                                    break 'write;
+                                }
+                                Ok(k) => filled += k,
+                            }
+                        }
+                    }
+                    if vm
+                        .device(|dev| dev.write(&chunk[..n], BlockIdx(cur)))
+                        .is_err()
+                    {
+                        ok = false;
+                        break;
+                    }
+                    cur += n as u32;
+                    remaining -= n as u32;
+                }
+                let status = if ok {
+                    CswStatus::Passed
+                } else {
+                    CswStatus::Failed
+                };
+                send_csw(&mut ep_in, cbw.tag, 0, status).await;
+            }
+            Action::NoData(status) => {
+                // The host may still have declared a data phase (e.g. a failed
+                // data-IN command). Satisfy it — an empty short IN packet, or
+                // drain the OUT data — before the CSW, or the host hangs / sees a
+                // BOT phase error and the disk never comes online.
+                match cbw.direction {
+                    msc_scsi::Direction::In => {
+                        let _ = ep_in.write_transfer(&[], false).await;
+                    }
+                    msc_scsi::Direction::Out => {
+                        let mut scratch = [0u8; 64];
+                        let mut got = 0u32;
+                        while got < cbw.data_transfer_len {
+                            match ep_out.read(&mut scratch).await {
+                                Ok(k) => got += k as u32,
+                                Err(_) => break,
+                            }
+                        }
+                    }
+                    msc_scsi::Direction::None => {}
+                }
+                send_csw(&mut ep_in, cbw.tag, cbw.data_transfer_len, status).await;
+            }
+        }
+    }
+}
+
+/// Build the USB device from `dap_core::identity` and spawn its run task.
+fn start_usb(
+    spawner: &Spawner,
+    otg: Peri<'static, peripherals::USB_OTG_HS>,
+    dp: Peri<'static, peripherals::PA12>,
+    dm: Peri<'static, peripherals::PA11>,
+    flash: Peri<'static, peripherals::FLASH>,
+) -> (MscEpIn, MscEpOut) {
+    use dap_core::identity;
+
+    // The USB pins are declared once in the dev-board profile (ADR 0007); log them
+    // at boot so the firmware<->wiring record lives in one place (parity with SD).
+    for dpin in devboard::USB_CN13 {
+        obs::info!(
+            "usb: pin {=str} = {=str} ({=str})",
+            dpin.signal,
+            dpin.pin,
+            dpin.header
+        );
+    }
+
+    // The NUCLEO-H7A3ZI-Q is bus-powered via ST-LINK with no reliable VBUS sense
+    // wired (SB21), so disable VBUS detection or the device never sees "powered".
+    let mut driver_cfg = usb::Config::default();
+    driver_cfg.vbus_detection = false;
+    let driver = usb::Driver::new_fs(otg, Irqs, dp, dm, USB_EP_OUT.init([0; 256]), driver_cfg);
+
+    // Serial number = hex of the STM32 96-bit UID, leaked to `'static` for the
+    // string descriptor (built by the host-tested `identity::serial_from_uid`).
+    let serial: &'static str = USB_SERIAL
+        .init(identity::serial_from_uid(&embassy_stm32::uid::uid()))
+        .as_str();
+
+    let mut cfg = embassy_usb::Config::new(identity::VID, identity::PID);
+    cfg.manufacturer = Some(identity::MANUFACTURER);
+    cfg.product = Some(identity::PRODUCT);
+    cfg.serial_number = Some(serial);
+    cfg.device_release = identity::bcd_device_current();
+    // cfg.bcd_usb defaults to UsbVersion::TwoOne (0x0210 == identity::BCD_USB) —
+    // the USB 2.1 level the WebUSB / MS-OS-2.0 BOS descriptors (Step B) require.
+    cfg.max_packet_size_0 = 64;
+    cfg.self_powered = false;
+
+    let mut builder = Builder::new(
+        driver,
+        cfg,
+        USB_CONFIG_DESC.init([0; 256]),
+        USB_BOS_DESC.init([0; 256]),
+        USB_MSOS_DESC.init([0; 512]),
+        USB_CONTROL_BUF.init([0; 128]),
+    );
+
+    // --- WebUSB + WinUSB vendor interface (Linux / macOS / Windows) -------
+    // One vendor-class (0xFF) function the player's WebUSB channel binds to.
+    // Built manually (not `WebUsb::configure`) so the MS-OS-2.0 WINUSB CompatibleId
+    // is attached at the **function** level: on a COMPOSITE device (vendor + MSC)
+    // the CompatibleId MUST live in a function subset scoped to this interface, or
+    // Windows tries to claim the whole device — including the MSC interface — and
+    // the vendor interface fails to bind (shows "Error" in Device Manager). The
+    // WebUSB BOS platform capability makes the device discoverable to Chrome
+    // WebUSB on all three OSes (the vendor interface is directly libusb-accessible
+    // on Linux/macOS). `bcdUSB = 2.1` (set above) is what makes the host fetch the
+    // BOS + MS-OS descriptors. embassy answers the MS-OS vendor request
+    // (MSOS_VENDOR_CODE) automatically; there is no landing-page URL handler (the
+    // player connects via `requestDevice`, which needs only the BOS capability).
+    builder.msos_descriptor(windows_version::WIN8_1, MSOS_VENDOR_CODE);
+    let vendor_iface = {
+        let mut func = builder.function(0xFF, 0x00, 0x00);
+        func.msos_feature(msos::CompatibleIdFeatureDescriptor::new("WINUSB", ""));
+        // Register a DeviceInterfaceGUID so the WinUSB API (and the player's nusb
+        // client) can open this interface, not just bind WinUSB to it.
+        func.msos_feature(msos::RegistryPropertyFeatureDescriptor::new(
+            "DeviceInterfaceGUIDs",
+            msos::PropertyData::RegMultiSz(&[VENDOR_INTERFACE_GUID]),
+        ));
+        let mut iface = func.interface();
+        let num = iface.interface_number().0;
+        let mut alt = iface.alt_setting(0xFF, 0x00, 0x00, None);
+        alt.bos_capability(
+            embassy_usb::descriptor::capability_type::PLATFORM,
+            &WEBUSB_BOS_CAP,
+        );
+        num
+    };
+
+    // --- Mass Storage interface (#102) -----------------------------------
+    // A second function: USB Mass Storage, SCSI transparent command set,
+    // Bulk-Only Transport (class 0x08 / subclass 0x06 / protocol 0x50), with one
+    // bulk-IN + one bulk-OUT endpoint (64-byte FS packets). Windows/macOS/Linux
+    // bind their native mass-storage driver to it. The endpoints are handed to
+    // `msc_task` (spawned once the SD has mounted) to run the BOT pump.
+    let (msc_in, msc_out, msc_iface) = {
+        let mut func = builder.function(0x08, 0x06, 0x50);
+        let mut iface = func.interface();
+        let num = iface.interface_number().0;
+        let mut alt = iface.alt_setting(0x08, 0x06, 0x50, None);
+        let ep_in = alt.endpoint_bulk_in(None, 64);
+        let ep_out = alt.endpoint_bulk_out(None, 64);
+        (ep_in, ep_out, num)
+    };
+    // Register the MSC class control handler (GET MAX LUN / reset) — required for
+    // the host to bring the disk online.
+    builder.handler(MSC_CONTROL.init(MscControl { iface: msc_iface }));
+
+    // Firmware-update plumbing (#103, ADR 0020). Confirm the trial boot so the
+    // bootloader will not roll this image back, and keep the FirmwareState so the
+    // vendor `EnterDfu` command can mark the bootloader STATE + reset into DFU mode.
+    // The update is triggered over the VENDOR interface, NOT a separate USB DFU
+    // interface: a 2nd WinUSB interface makes Windows drop the whole composite device
+    // (empirically — the device enumerates then disappears). The bootloader's own DFU
+    // mode is a clean single-interface device, so it is unaffected.
+    let dfu_flash: &'static DfuFlashMutex =
+        DFU_FLASH.init(BlockingMutex::new(RefCell::new(Flash::new_blocking(flash))));
+    let dfu_cfg = FirmwareUpdaterConfig::from_linkerfile_blocking(dfu_flash, dfu_flash);
+    let dfu_magic = DFU_MAGIC.init(AlignedBuffer([0u8; WRITE_SIZE]));
+    let mut fw_state = BlockingFirmwareState::from_config(dfu_cfg, &mut dfu_magic.0);
+    if fw_state.mark_booted().is_err() {
+        obs::warn!("dfu: mark_booted failed (bootloader may roll back a trial image)");
+    }
+
+    // Register the vendor control handler (#105 + #103): version / storage /
+    // diagnostics reads, plus the EnterDfu update trigger, on the WinUSB vendor
+    // interface.
+    builder.handler(VENDOR_CONTROL.init(VendorControl {
+        iface: vendor_iface,
+        fw_state,
+    }));
+
+    let device = builder.build();
+    // embassy-executor 0.10: calling the task fn claims a pool slot and returns
+    // `Result<SpawnToken, _>`; `Spawner::spawn(token)` then enqueues it (`-> ()`).
+    // Our pool holds one, so this only fails if `start_usb` is called twice.
+    match usb_task(device) {
+        Ok(token) => {
+            spawner.spawn(token);
+            obs::info!(
+                "usb: device up — {=str} VID={=u16:04X} PID={=u16:04X} serial={=str}",
+                identity::PRODUCT,
+                identity::VID,
+                identity::PID,
+                serial
+            );
+        }
+        Err(_) => obs::error!("usb: task pool exhausted; device not started"),
+    }
+    (msc_in, msc_out)
+}
 
 #[cfg(all(feature = "display-bringup", not(feature = "eink-bench")))]
 mod display_bringup;
@@ -210,6 +809,146 @@ fn mount_sd(spi: DevSpiBus, cs: Output<'static>) -> Option<&'static DevVolumeMgr
     }
     ACTIVE_SD_HZ.store(active_hz, core::sync::atomic::Ordering::Relaxed);
     Some(VOLUME_MGR.init(VolumeManager::new(sdcard, FixedTime)))
+}
+
+/// Best-effort free space in 512-byte sectors, from the FAT32 FSInfo sector
+/// (#105). Raw-reads the MBR, the boot sector (BPB), then FSInfo through the same
+/// shared block device `msc_task` reads through. Returns `None` when the layout
+/// is not recognisable FAT32-with-FSInfo or the free count is marked unknown; the
+/// vendor `Storage` response then reports free as unknown. The free count is a
+/// hint the OS maintains (not a FAT scan), so one boot-time read is cheap.
+fn sd_free_sectors(vm: &DevVolumeMgr) -> Option<u32> {
+    let mut block = [Block::new()];
+
+    // MBR (LBA 0): need the 0x55AA signature, then partition 0's start LBA (a
+    // superfloppy with no partition table reads start 0 and still works below).
+    vm.device(|dev| dev.read(&mut block, BlockIdx(0))).ok()?;
+    let mbr = &block[0].contents;
+    if mbr[510] != 0x55 || mbr[511] != 0xAA {
+        return None;
+    }
+    let part_start = u32::from_le_bytes([mbr[0x1C6], mbr[0x1C7], mbr[0x1C8], mbr[0x1C9]]);
+
+    // Boot sector / BPB.
+    vm.device(|dev| dev.read(&mut block, BlockIdx(part_start)))
+        .ok()?;
+    let bpb = &block[0].contents;
+    let bytes_per_sector = u16::from_le_bytes([bpb[0x0B], bpb[0x0C]]);
+    let sectors_per_cluster = u32::from(bpb[0x0D]);
+    let fsinfo_sector = u16::from_le_bytes([bpb[0x30], bpb[0x31]]);
+    if bytes_per_sector != 512 || sectors_per_cluster == 0 || fsinfo_sector == 0 {
+        return None;
+    }
+
+    // FSInfo: validate both signatures, then read the free-cluster count.
+    vm.device(|dev| dev.read(&mut block, BlockIdx(part_start + u32::from(fsinfo_sector))))
+        .ok()?;
+    let fsi = &block[0].contents;
+    let lead = u32::from_le_bytes([fsi[0], fsi[1], fsi[2], fsi[3]]);
+    let structsig = u32::from_le_bytes([fsi[0x1E4], fsi[0x1E5], fsi[0x1E6], fsi[0x1E7]]);
+    if lead != 0x4161_5252 || structsig != 0x6141_7272 {
+        return None;
+    }
+    let free_clusters = u32::from_le_bytes([fsi[0x1E8], fsi[0x1E9], fsi[0x1EA], fsi[0x1EB]]);
+    if free_clusters == 0xFFFF_FFFF {
+        return None;
+    }
+    Some(free_clusters.saturating_mul(sectors_per_cluster))
+}
+
+/// Best-effort: write/refresh `device.json` at the FAT root so a desktop (or a
+/// person with a file explorer) can read the device name + firmware version off
+/// the card — the Rockbox `rockbox-info.txt` pattern, no USB protocol needed.
+///
+/// Non-fatal by design: any failure is logged and the board boots on (identity
+/// on the card must never block playback). The rendered JSON is bounded by
+/// `identity::DEVICE_JSON_BUF` (the render buffer); a too-small render or a
+/// full-card write/close failure is caught here. A hard pre-write free-space gate
+/// (reserve enforcement against `identity::DEVICE_FILE_RESERVE_BYTES`) needs a
+/// storage-fat32 enhancement and is deferred with the Player import flow — see
+/// docs/superpowers/specs/2026-12-17-usb-device-identity-design.md.
+///
+/// The `firmware` field reports `dap-core`'s version — the identity/version
+/// source of truth this crate is built against — not the board binary's crate
+/// version (both are `0.1.0` today).
+///
+/// Runs BEFORE `SdStorage` takes volume 0 (embedded-sdmmc won't open a volume
+/// twice): it opens, writes, and closes its own volume handle so the storage
+/// bring-up below can reopen volume 0 cleanly — the same ordering the `bench`
+/// feature already observes.
+/// Best-effort write/refresh of a small file at the FAT root (the boot "brand"
+/// files). Opens the root, creates-or-truncates `name`, writes `bytes`, and
+/// commits on close — `embedded-sdmmc` only persists the directory entry (length)
+/// on `close_file`, so success is logged only when BOTH write and close succeed.
+/// Non-fatal: identity/branding on the card must never block boot. Runs BEFORE
+/// `SdStorage`/MSC take volume 0 (embedded-sdmmc won't open a volume twice).
+fn write_card_file(vm: &'static DevVolumeMgr, name: &str, bytes: &[u8]) {
+    let Ok(volume) = vm.open_raw_volume(VolumeIdx(0)) else {
+        obs::warn!("card: no FAT32 volume to write {=str}", name);
+        return;
+    };
+    let Ok(root) = vm.open_root_dir(volume) else {
+        obs::warn!("card: could not open root dir to write {=str}", name);
+        let _ = vm.close_volume(volume);
+        return;
+    };
+    match vm.open_file_in_dir(root, name, Mode::ReadWriteCreateOrTruncate) {
+        Ok(file) => {
+            let wrote = vm.write(file, bytes);
+            let closed = vm.close_file(file);
+            match (wrote, closed) {
+                (Ok(()), Ok(())) => {
+                    obs::info!("card: wrote {=str} ({=usize} B)", name, bytes.len())
+                }
+                (Err(_), _) => {
+                    obs::warn!("card: {=str} write failed (card full or read-only?)", name)
+                }
+                (Ok(()), Err(_)) => {
+                    obs::warn!("card: {=str} not committed (close/flush failed)", name)
+                }
+            }
+        }
+        Err(_) => obs::warn!("card: could not create {=str} at the FAT root", name),
+    }
+    let _ = vm.close_dir(root);
+    let _ = vm.close_volume(volume);
+}
+
+/// Write/refresh `device.json` (the identity + version file) at the FAT root.
+fn write_device_json(vm: &'static DevVolumeMgr) {
+    use dap_core::identity;
+
+    let uid = embassy_stm32::uid::uid();
+    let id = identity::UsbIdentity::new(
+        identity::bcd_device_current(),
+        identity::serial_from_uid(&uid),
+    );
+    let ver = identity::FirmwareVersion::current();
+    let mut json = heapless::String::<{ identity::DEVICE_JSON_BUF }>::new();
+    if identity::device_json(&id, &ver, &mut json).is_err() {
+        obs::warn!("identity: device.json exceeded buffer; not written");
+        return;
+    }
+    write_card_file(vm, identity::DEVICE_JSON_PATH, json.as_bytes());
+}
+
+/// Brand the card so Windows Explorer ("This PC") shows the drive as the product
+/// name rather than the raw FAT volume label. `autorun.inf`'s `label=` sets the
+/// drive's display name and — unlike the FAT volume label — is NOT capped at 11
+/// characters; `icon=` points at the card's existing `autorun.ico`. (Autorun
+/// *execution* is disabled on modern Windows; only `label`/`icon` are honored,
+/// and on Win10 1903+ the icon may be overridden by downloaded device metadata —
+/// the label still shows.) `AUTORUN.INF` is 8.3-legal, so embedded-sdmmc can write
+/// it. The label text is `identity::PRODUCT`, the one source of truth.
+fn write_autorun_inf(vm: &'static DevVolumeMgr) {
+    use core::fmt::Write as _;
+    let mut s = heapless::String::<96>::new();
+    let _ = write!(
+        s,
+        "[autorun]\r\nlabel={}\r\nicon=autorun.ico\r\n",
+        dap_core::identity::PRODUCT
+    );
+    write_card_file(vm, "AUTORUN.INF", s.as_bytes());
 }
 
 /// Bring-up enumeration: list the root directory over RTT (so we can see the card's
@@ -474,7 +1213,7 @@ const _: () = assert!(
 // bound that fails the *build* on a dominant-static regression.
 
 #[embassy_executor::main]
-async fn main(_spawner: Spawner) {
+async fn main(spawner: Spawner) {
     // STM32H7 power supply — MUST match the board's hardware or the core locks out the
     // debugger. The NUCLEO-H7A3ZI-Q is wired "Internal SMPS only" (direct SMPS, LDO
     // bypassed) by default [UM2408 §7.4.8, Table 10, Fig 14 — the "-Q" suffix = SMPS].
@@ -493,8 +1232,19 @@ async fn main(_spawner: Spawner) {
     // higher SPI throughput.)
     config.rcc.mux.spi123sel = embassy_stm32::rcc::mux::Saisel::PER;
     config.rcc.mux.persel = embassy_stm32::rcc::mux::Persel::HSI;
+    // USB (#100): OTG-FS needs a 48 MHz kernel clock. The NUCLEO-H7A3ZI-Q has no
+    // HSE, so use the on-chip HSI48 RC (CRS trims it against the USB host SOF) and
+    // route the USB clock mux to it. Independent of the SPI3/PER clock above.
+    config.rcc.hsi48 = Some(embassy_stm32::rcc::Hsi48Config::new());
+    config.rcc.mux.usbsel = embassy_stm32::rcc::mux::Usbsel::HSI48;
     let p = embassy_stm32::init(config);
     obs::info!("board-h7a3: boot");
+
+    // Bring USB up FIRST, before storage — so the board enumerates as "Soul Audio
+    // Listener" (#100) even when the SD fails to mount and the board parks below.
+    // The MSC bulk endpoints come back here; `msc_task` is spawned once the SD
+    // has mounted (below), so the mass-storage drive only appears with media.
+    let (msc_in, msc_out) = start_usb(&spawner, p.USB_OTG_HS, p.PA12, p.PA11, p.FLASH);
 
     // --- E-paper panel bring-up (feature `display-bringup`): drive the SSD1677 on
     // SPI1/CN7 directly, show a test pattern, deep-sleep. Runs first so it works even
@@ -574,6 +1324,37 @@ async fn main(_spawner: Spawner) {
         obs::error!("board-h7a3: no SD card — storage is required; parking");
         park().await
     };
+
+    // Refresh the on-card identity file before storage takes volume 0
+    // (embedded-sdmmc won't open a volume twice). Best-effort; failures are
+    // logged, not fatal.
+    write_device_json(vm);
+    // Brand the drive so "This PC" shows it as "Soul Audio Listener" (via
+    // autorun.inf label=), not the raw FAT volume label.
+    write_autorun_inf(vm);
+
+    // Now that the SD has mounted, start the USB mass-storage pump (#102): the
+    // host sees a removable drive. `msc_task` reads raw blocks through the shared
+    // `vm.device()`. Read-only in Phase 1a (so interleaving with the App's FAT
+    // reads is corruption-safe); Phase 1b adds writes + the single-owner handoff.
+    let msc_blocks = vm.device(|dev| dev.num_blocks()).map(|c| c.0).unwrap_or(0);
+    // Publish live status to the vendor control handler (#105) now the card is up.
+    {
+        use core::sync::atomic::Ordering::Relaxed;
+        DEV_SD_PRESENT.store(true, Relaxed);
+        DEV_SD_MOUNTED.store(true, Relaxed);
+        DEV_BLOCK_COUNT.store(msc_blocks, Relaxed);
+        if let Some(free) = sd_free_sectors(vm) {
+            DEV_FREE_SECTORS.store(free, Relaxed);
+        }
+    }
+    match msc_task(msc_in, msc_out, vm, msc_blocks) {
+        Ok(token) => {
+            spawner.spawn(token);
+            DEV_MSC_ACTIVE.store(true, core::sync::atomic::Ordering::Relaxed);
+        }
+        Err(_) => obs::error!("msc: task pool exhausted; mass storage not started"),
+    }
 
     // Dev-only storage benchmark (feature `bench`): TTFB + sustained throughput over RTT,
     // reading the largest file via the shared `&'static` VolumeManager. Run HERE, before

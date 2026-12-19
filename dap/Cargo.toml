@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "sim", "board-h7a3", "arch-tests", "epd-ssd167x", "storage-fat32", "hw-spec", "eink-content"]
+members = ["core", "sim", "board-h7a3", "arch-tests", "epd-ssd167x", "storage-fat32", "hw-spec", "msc-scsi", "usb-protocol", "eink-content"]
 
 [workspace.dependencies]
 # Sibling repo D:/dev/soulaudio/soul-audio-core, two levels up from this file

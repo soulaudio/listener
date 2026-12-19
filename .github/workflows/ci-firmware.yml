@@ -235,6 +235,44 @@ jobs:
         run: cargo build --target thumbv7em-none-eabihf --features hardware
 
   # ---------------------------------------------------------------------------
+  # Bootloader cross-build (#103): dap/bootloader is its OWN standalone workspace
+  # (its partition memory.x must not collide with board-h7a3's on the linker search
+  # path), so it gets its own job. It has no defmt, so RUSTFLAGS pins -Tlink.x only
+  # (dropping the root config's -Tdefmt.x). It is the ONE non-forbid(unsafe) crate
+  # (the embassy-boot jump; see ADR 0020) — fmt + clippy + ARM build.
+  # ---------------------------------------------------------------------------
+  build-bootloader:
+    name: bootloader Cross-Build (embassy-boot, STM32H7A3)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dap/bootloader
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv7em-none-eabihf
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: "dap/bootloader -> target"
+
+      - name: cargo fmt --check
+        run: cargo fmt --check
+
+      - name: cargo clippy (ARM target)
+        env:
+          RUSTFLAGS: "-C link-arg=-Tlink.x"
+        run: cargo clippy --release --target thumbv7em-none-eabihf -- -D warnings
+
+      - name: cargo build dap-bootloader (release, ARM target)
+        env:
+          RUSTFLAGS: "-C link-arg=-Tlink.x"
+        run: cargo build --release --target thumbv7em-none-eabihf
+
+  # ---------------------------------------------------------------------------
   # dap/ workspace format check
   #
   # The dap/ workspace (Embassy 0.6 line) is its own standalone workspace,

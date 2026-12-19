@@ -61,6 +61,10 @@ pub mod parametric;
 /// than declaring its own, so the schematic and the firmware cannot drift.
 pub mod pinmap;
 pub mod select;
+/// The physical USB connector a board exposes — a board fact, NOT identity. The
+/// USB descriptor (`dap_core::identity`) is identical regardless of connector;
+/// keeping the connector here is what makes micro-B -> USB-C a config swap.
+pub mod usb;
 pub mod v1;
 pub mod v2;
 

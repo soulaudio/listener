@@ -13,6 +13,10 @@ target/
 *.swo
 *~
 
+# Local research scratch (distilled into design docs / memory, kept out of the tree).
+/reports/
+/research_notes/
+
 # OS
 .DS_Store
 Thumbs.db
