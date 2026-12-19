@@ -232,19 +232,20 @@ impl Widget for Icon {
                 .draw(target)?;
             }
             Glyph::Grid => {
-                // The reference grid is four small *filled* rounded squares (Lucide
-                // `layout-grid` geometry, filled and shrunk toward the 12,12 centre to
-                // the reference's compact footprint).
-                let k = 0.8_f32;
-                let gc = |c: f32| 12.0 + (c - 12.0) * k;
-                let s = (7.0 * k * agw / 24.0 + 0.5) as u32;
-                let rad = (s / 4).max(1);
+                // Lucide `layout-grid`: four rounded 7×7 squares at (3,3)/(14,3)/
+                // (14,14)/(3,14), OUTLINED at the same 2/24 stroke as the other action
+                // icons. A *filled* grid reads far darker/heavier than the thin-stroked
+                // sort/search/shuffle — especially on e-ink, where a solid fill renders
+                // solid-dark while a 1px stroke renders light — so it's outlined to keep
+                // all four at a consistent weight.
+                let s = (7.0 * agw / 24.0 + 0.5) as u32;
+                let rad = (ga.size.width / 24).max(1);
                 for (lx, ly) in [(3.0, 3.0), (14.0, 3.0), (14.0, 14.0), (3.0, 14.0)] {
                     RoundedRectangle::with_equal_corners(
-                        Rectangle::new(p(gc(lx), gc(ly)), Size::new(s, s).to_eg()),
+                        Rectangle::new(p(lx, ly), Size::new(s, s).to_eg()),
                         Size::new(rad, rad).to_eg(),
                     )
-                    .into_styled(fill)
+                    .into_styled(astroke)
                     .draw(target)?;
                 }
             }
