@@ -56,6 +56,7 @@ pub struct Icon {
     glyph: Glyph,
     size: u32,
     role: Role,
+    selected: bool,
 }
 
 impl Icon {
@@ -66,6 +67,7 @@ impl Icon {
             glyph,
             size,
             role: Role::Ink,
+            selected: false,
         }
     }
 
@@ -73,6 +75,16 @@ impl Icon {
     #[must_use]
     pub const fn role(mut self, role: Role) -> Self {
         self.role = role;
+        self
+    }
+
+    /// Mark this icon **focused/selected**: it's drawn inverted — a filled
+    /// rounded chip ([`Role::Ink`]) with the glyph in [`Role::Paper`] — so the
+    /// active toolbar action is unmistakable on a 4-level e-ink panel, where a
+    /// mere color shift reads too faintly. Unselected icons draw normally.
+    #[must_use]
+    pub const fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
         self
     }
 }
@@ -87,6 +99,20 @@ fn corners(rect: Rectangle) -> (i32, i32, i32, i32) {
     (x0, y0, x1, y1)
 }
 
+/// `rect` shrunk by `i` px on every side (clamped to at least 1×1).
+#[allow(clippy::cast_sign_loss, clippy::cast_possible_wrap)]
+fn inset_rect(rect: Rectangle, i: i32) -> Rectangle {
+    let i = i.max(0);
+    let shrink = (i as u32).saturating_mul(2);
+    Rectangle::new(
+        Point::new(rect.top_left.x + i, rect.top_left.y + i),
+        embedded_graphics::geometry::Size::new(
+            rect.size.width.saturating_sub(shrink).max(1),
+            rect.size.height.saturating_sub(shrink).max(1),
+        ),
+    )
+}
+
 impl Widget for Icon {
     fn measure(&self, limits: Constraints, _theme: &Theme) -> Size {
         limits.clamp(Size::new(self.size, self.size))
@@ -98,16 +124,31 @@ impl Widget for Icon {
         rect: Rectangle,
         theme: &Theme,
     ) -> Result<(), DrawError<D::Error>> {
-        let fill = PrimitiveStyleBuilder::new()
-            .fill_color(theme.color(self.role))
-            .build();
+        // A focused icon inverts onto a filled rounded chip; the glyph then draws
+        // (in paper) into an inset rect so it sits padded within the chip. An
+        // unfocused icon draws its glyph directly in its role color.
+        let (g, color) = if self.selected {
+            let radius = (rect.size.width / 4).max(2);
+            RoundedRectangle::with_equal_corners(rect, Size::new(radius, radius).to_eg())
+                .into_styled(
+                    PrimitiveStyleBuilder::new()
+                        .fill_color(theme.color(Role::Ink))
+                        .build(),
+                )
+                .draw(target)?;
+            let inset = (rect.size.width / 6).max(2) as i32;
+            (inset_rect(rect, inset), theme.color(Role::Paper))
+        } else {
+            (rect, theme.color(self.role))
+        };
+        let fill = PrimitiveStyleBuilder::new().fill_color(color).build();
         let stroke = PrimitiveStyleBuilder::new()
-            .stroke_color(theme.color(self.role))
-            .stroke_width((rect.size.height / 12).max(1))
+            .stroke_color(color)
+            .stroke_width((g.size.height / 12).max(1))
             .build();
-        let (x0, y0, x1, y1) = corners(rect);
-        let w = rect.size.width;
-        let h = rect.size.height;
+        let (x0, y0, x1, y1) = corners(g);
+        let w = g.size.width;
+        let h = g.size.height;
         // A bar one-third of the width, and the gap between paired bars.
         let bar_w = (w / 3).max(1);
         let ymid = y0.saturating_add(h.saturating_sub(1) as i32 / 2);
@@ -160,8 +201,9 @@ impl Widget for Icon {
                 .draw(target)?;
             }
             Glyph::Grid => {
-                // Four filled squares in a 2×2 arrangement with a small gap.
-                let gap = (w / 8).max(1);
+                // Four filled squares in a 2×2 arrangement with an airy gap (the
+                // reference reads as four clearly-separated squares, not a block).
+                let gap = (w / 5).max(1);
                 let sq = (w.saturating_sub(gap) / 2).max(1);
                 let sq_h = (h.saturating_sub(gap) / 2).max(1);
                 for (dx, dy) in [

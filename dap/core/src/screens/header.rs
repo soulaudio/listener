@@ -17,7 +17,7 @@ use eink_ui::{row, Align, Battery, Glyph, Icon, Role, Space, Spacer, Text, TextS
 use crate::i18n::{self, Msg};
 
 /// Action-icon size for the content header, in pixels.
-const ACTION_ICON: u32 = 16;
+const ACTION_ICON: u32 = 18;
 
 /// Build the status-bar header: `[SOUL AUDIO]  ····  [HH:MM] [battery]`.
 ///
@@ -47,7 +47,7 @@ pub fn content_header<'a>(title: &'a str, actions: &'a [Icon]) -> impl Widget + 
     row((
         Text::new(title).scale(TextScale::Display),
         Spacer::new(),
-        row(actions).gap(Space::Sm),
+        row(actions).gap(Space::Md),
     ))
     .gap(Space::Sm)
     .align(Align::Center)
