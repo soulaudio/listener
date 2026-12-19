@@ -212,15 +212,19 @@ impl Widget for Icon {
                 let gap = (w / 3).max(1);
                 let sq = (w.saturating_sub(gap) / 2).max(1);
                 let sq_h = (h.saturating_sub(gap) / 2).max(1);
+                let r = (sq / 4).max(1); // the reference squares are gently rounded
                 for (dx, dy) in [
                     (0, 0),
                     (sq + gap, 0),
                     (0, sq_h + gap),
                     (sq + gap, sq_h + gap),
                 ] {
-                    Rectangle::new(
-                        Point::new(x0 + dx as i32, y0 + dy as i32),
-                        Size::new(sq, sq_h).to_eg(),
+                    RoundedRectangle::with_equal_corners(
+                        Rectangle::new(
+                            Point::new(x0 + dx as i32, y0 + dy as i32),
+                            Size::new(sq, sq_h).to_eg(),
+                        ),
+                        Size::new(r, r).to_eg(),
                     )
                     .into_styled(fill)
                     .draw(target)?;
@@ -251,9 +255,9 @@ impl Widget for Icon {
                 .draw(target)?;
             }
             Glyph::Search => {
-                // A ring filling most of the box, plus a short handle off its
-                // lower-right edge to the corner (a magnifier).
-                let d = (w * 3 / 4).max(2);
+                // A round lens in the upper-left ~0.62 of the box, with a short handle
+                // off its lower-right edge toward the corner (the reference magnifier).
+                let d = (w * 5 / 8).max(2);
                 Circle::new(Point::new(x0, y0), d)
                     .into_styled(stroke)
                     .draw(target)?;
