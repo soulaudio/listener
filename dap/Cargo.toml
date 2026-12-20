@@ -14,6 +14,17 @@ soul-audio-engine = { path = "../../soul-audio-core/crates/engine" }
 # The on-SD `.soulidx` catalog reader (no_std, no-alloc default surface) —
 # dap-arch-tests pins `IndexReader<Src>` to the catalog-index SRAM budget.
 soul-audio-index  = { path = "../../soul-audio-core/crates/index" }
+# The sanctioned caching, per-entity read API over the baked `.soulidx`
+# (no_std, no-alloc default surface): re-exports IndexReader/CachedSource/
+# Repository. dap-core's `SdLibrary` reads the device catalog only through this.
+# Its (empty) default features add nothing to soul-audio-core, so the
+# embedded-profile / no-std-features core pin above wins under feature
+# unification and the target build stays no_std + no-alloc.
+soul-audio-repository = { path = "../../soul-audio-core/crates/repository" }
+# The shared catalog model + `Catalog` port (no_std/no-alloc): `SdLibrary` names
+# the Catalog trait + BrowseAxis to resolve album/artist/genre/playlist names
+# and the title-ordered Songs axis off the index.
+soul-audio-catalog = { path = "../../soul-audio-core/crates/catalog" }
 
 # The e-ink UI toolkit is the standalone `eink-ui` crate at the repo root (its
 # own workspace, excluded from both this one and the root). dap/ consumes it via

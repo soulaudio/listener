@@ -231,8 +231,12 @@ jobs:
       # (`cargo xtask memory`) is the authoritative real-`.bss` gate — it ALSO
       # builds the flip-link'd layout from dap/, so CI proves that layout links
       # and fits even though this job links rust-lld.
-      - name: cargo build board-h7a3 (hardware, ARM target)
-        run: cargo build --target thumbv7em-none-eabihf --features hardware
+      # RELEASE, not debug: the board only ever ships/flashes in release, and since
+      # the OTA bootloader (ADR 0020) partitioned the flash into bootloader/active/dfu
+      # slots the debug build no longer fits the smaller active slot (overflows FLASH).
+      # Release is both what deploys and what fits. Matches xtask verify's board build.
+      - name: cargo build board-h7a3 (hardware, ARM target, release)
+        run: cargo build --release --target thumbv7em-none-eabihf --features hardware
 
   # ---------------------------------------------------------------------------
   # Bootloader cross-build (#103): dap/bootloader is its OWN standalone workspace

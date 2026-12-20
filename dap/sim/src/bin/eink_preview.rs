@@ -109,11 +109,11 @@ fn render_ui() -> Frame {
     let mut d = SimDisplay::new();
     let view = NowPlayingView {
         title: "Golden Hour",
+        album: "Scenery",
+        artist: "Ryo Fukui",
+        cover: None,
         elapsed_s: 73,
         total_s: 212,
-        volume: 0.60,
-        battery_permille: 820,
-        playing: true,
     };
     now_playing::render(&mut d, &view).expect("now_playing render");
     let mut lum = vec![255u8; (w * h) as usize];

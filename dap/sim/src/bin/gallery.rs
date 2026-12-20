@@ -10,17 +10,21 @@
 #![allow(clippy::expect_used)]
 
 use std::io::Cursor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use embedded_graphics::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics::prelude::*;
 
-use dap_core::i18n::{self, Lang};
-use dap_core::nav::Screen;
+use dap_core::i18n;
+use dap_core::library::{Axis, FixtureLibrary, Library};
+use dap_core::screens::browse::{self, BrowseView};
+use dap_core::screens::grid::{self, GridView};
 use dap_core::screens::health::{self, HealthView};
+use dap_core::screens::home::{self, HomeView};
 use dap_core::screens::loading;
-use dap_core::screens::menu::{self, MenuView};
 use dap_core::screens::now_playing::{self, NowPlayingView};
+use dap_core::screens::settings;
+use dap_sim::RealLibrary;
 
 /// Real Waveshare 3.7" panel geometry (matches `board-h7a3`'s `display::{W,H}`).
 const W: u32 = 280;
@@ -86,17 +90,29 @@ impl DrawTarget for Fb {
 #[derive(Clone, Copy)]
 enum Shot {
     Loading,
-    Menu,
+    Home,
+    Albums,
+    Songs,
+    Artists,
+    Playlists,
+    Genres,
     NowPlaying,
+    Settings,
     HealthFailed,
     HealthDegraded,
 }
 
 impl Shot {
-    const ALL: [Shot; 5] = [
+    const ALL: [Shot; 11] = [
         Shot::Loading,
-        Shot::Menu,
+        Shot::Home,
+        Shot::Albums,
+        Shot::Songs,
+        Shot::Artists,
+        Shot::Playlists,
+        Shot::Genres,
         Shot::NowPlaying,
+        Shot::Settings,
         Shot::HealthFailed,
         Shot::HealthDegraded,
     ];
@@ -104,8 +120,14 @@ impl Shot {
     fn title(self) -> &'static str {
         match self {
             Shot::Loading => "Loading",
-            Shot::Menu => "Menu / sidebar",
+            Shot::Home => "Home",
+            Shot::Albums => "Albums",
+            Shot::Songs => "Songs",
+            Shot::Artists => "Artists",
+            Shot::Playlists => "Playlists",
+            Shot::Genres => "Genres",
             Shot::NowPlaying => "Now Playing",
+            Shot::Settings => "Settings",
             Shot::HealthFailed => "Healthcheck — failed",
             Shot::HealthDegraded => "Healthcheck — degraded",
         }
@@ -115,37 +137,120 @@ impl Shot {
     fn slug(self) -> &'static str {
         match self {
             Shot::Loading => "loading",
-            Shot::Menu => "menu",
+            Shot::Home => "home",
+            Shot::Albums => "albums",
+            Shot::Songs => "songs",
+            Shot::Artists => "artists",
+            Shot::Playlists => "playlists",
+            Shot::Genres => "genres",
             Shot::NowPlaying => "now_playing",
+            Shot::Settings => "settings",
             Shot::HealthFailed => "health_failed",
             Shot::HealthDegraded => "health_degraded",
         }
     }
 
     /// Render this screen with representative sample data into a fresh frame.
-    fn render(self) -> Fb {
+    fn render(self, lib: &dyn Library, real: Option<&RealLibrary>) -> Fb {
         let mut d = Fb::new();
         match self {
             Shot::Loading => loading::render(&mut d).expect("loading render"),
-            Shot::Menu => {
-                let view = MenuView {
-                    selected: 1,
-                    active_tab: Screen::Albums,
-                    now_playing: "Golden Hour",
-                    playing: true,
-                };
-                menu::render(&mut d, &view).expect("menu render");
-            }
-            Shot::NowPlaying => {
-                let view = NowPlayingView {
-                    title: "Golden Hour",
-                    elapsed_s: 73,
-                    total_s: 212,
-                    volume: 0.60,
+            Shot::Home => {
+                let (track, album, artist, cover) = now_playing_sample(real, 72);
+                let view = HomeView {
+                    time: "12:47 AM",
                     battery_permille: 820,
                     playing: true,
+                    track_title: track,
+                    album,
+                    artist,
+                    cover,
+                    selected: 0,
+                };
+                home::render(&mut d, &view).expect("home render");
+            }
+            Shot::Albums => {
+                browse::render(
+                    &mut d,
+                    &BrowseView {
+                        axis: Axis::Albums,
+                        library: lib,
+                        selected: 1,
+                        scroll: 0,
+                        covers: true,
+                        header_focus: None,
+                    },
+                )
+                .expect("browse render");
+            }
+            Shot::Songs => {
+                browse::render(
+                    &mut d,
+                    &BrowseView {
+                        axis: Axis::Songs,
+                        library: lib,
+                        selected: 2,
+                        scroll: 0,
+                        covers: false,
+                        header_focus: None,
+                    },
+                )
+                .expect("browse render");
+            }
+            Shot::Artists => {
+                grid::render(
+                    &mut d,
+                    &GridView {
+                        axis: Axis::Artists,
+                        library: lib,
+                        selected: 1,
+                        scroll: 0,
+                        header_focus: None,
+                    },
+                )
+                .expect("grid render");
+            }
+            Shot::Playlists => {
+                browse::render(
+                    &mut d,
+                    &BrowseView {
+                        axis: Axis::Playlists,
+                        library: lib,
+                        selected: 2,
+                        scroll: 0,
+                        covers: false,
+                        header_focus: None,
+                    },
+                )
+                .expect("browse render");
+            }
+            Shot::Genres => {
+                grid::render(
+                    &mut d,
+                    &GridView {
+                        axis: Axis::Genres,
+                        library: lib,
+                        selected: 1,
+                        scroll: 0,
+                        header_focus: None,
+                    },
+                )
+                .expect("grid render");
+            }
+            Shot::NowPlaying => {
+                let (track, album, artist, cover) = now_playing_sample(real, 248);
+                let view = NowPlayingView {
+                    title: track,
+                    album,
+                    artist,
+                    cover,
+                    elapsed_s: 162,
+                    total_s: 335,
                 };
                 now_playing::render(&mut d, &view).expect("now_playing render");
+            }
+            Shot::Settings => {
+                settings::render(&mut d).expect("settings render");
             }
             Shot::HealthFailed => {
                 let view = HealthView {
@@ -166,9 +271,19 @@ impl Shot {
     }
 }
 
-/// The languages to render. English only for now; `de`/`es` land with the
-/// Latin-1 font switch (see the gallery notes).
-const LANGS: [(Lang, &str, &str); 1] = [(Lang::En, "en", "English")];
+/// Now-playing data for the Home / Now-Playing mockups: the real library's first
+/// song (with its cover at `px`) when available, else fixed sample text.
+fn now_playing_sample(real: Option<&RealLibrary>, px: u32) -> (&str, &str, &str, Option<&[u8]>) {
+    match real.and_then(|r| r.now_playing(px)) {
+        Some((track, album, artist, cover)) => (track, album, artist, Some(cover)),
+        None => (
+            "Alpaca Mountain",
+            "The Rabbit That Hunts Tigers",
+            "Yin Yin",
+            None,
+        ),
+    }
+}
 
 fn main() {
     let out = std::env::args()
@@ -182,20 +297,36 @@ fn main() {
         let _ = std::fs::create_dir_all(parent);
     }
 
+    // Real albums/artists/covers from the music library if present (read-only);
+    // otherwise the baked fixture placeholders.
+    let real = RealLibrary::load(Path::new("E:/audio-library"));
+    let fixture = FixtureLibrary;
+    let lib: &dyn Library = match &real {
+        Some(r) => {
+            println!("gallery: real covers from E:/audio-library");
+            r
+        }
+        None => {
+            println!("gallery: E:/audio-library not found; using fixture placeholders");
+            &fixture
+        }
+    };
+
     let mut cards = String::new();
-    for (lang, code, label) in LANGS {
+    for &lang in i18n::ALL_LANGS {
         i18n::set_lang(lang);
+        let code = lang.code();
+        let label = lang.label();
         for shot in Shot::ALL {
-            let fb = shot.render();
+            let fb = shot.render(lib, real.as_ref());
             let uri = fb.to_data_uri();
             // Also dump a standalone PNG next to the HTML (quick visual diffs).
             let png = out.with_file_name(format!("{}_{code}.png", shot.slug()));
             let _ = fb.to_gray_image().save(&png);
             cards.push_str(&format!(
-                "<figure class=\"card\">\
-                   <div class=\"panel\"><img alt=\"{title} ({label})\" src=\"{uri}\"></div>\
-                   <figcaption><span class=\"name\">{title}</span>\
-                     <span class=\"lang\">{code}</span></figcaption>\
+                "<figure>\
+                   <img alt=\"{title} ({label})\" src=\"{uri}\">\
+                   <figcaption>{title} <span class=\"lang\">{code}</span></figcaption>\
                  </figure>",
                 title = shot.title(),
                 label = label,
@@ -225,29 +356,25 @@ fn page(cards: &str) -> String {
     )
 }
 
-/// Page styles: responsive card grid, light/dark aware, each panel framed like the device.
+/// Page styles: a plain responsive grid — each cell is just the image with its
+/// caption underneath, no card chrome. Light/dark aware.
 const CSS: &str = "
-:root,:root[data-theme=light]{--bg:#f4f5f7;--fg:#1a1c20;--muted:#6b7280;--card:#fff;--line:#e3e6ea;--bezel:#2a2d33;}
-@media (prefers-color-scheme:dark){:root{--bg:#121316;--fg:#e8eaed;--muted:#9aa0a8;--card:#1c1e22;--line:#2c2f35;--bezel:#000;}}
-:root[data-theme=dark]{--bg:#121316;--fg:#e8eaed;--muted:#9aa0a8;--card:#1c1e22;--line:#2c2f35;--bezel:#000;}
+:root,:root[data-theme=light]{--bg:#e9ebee;--fg:#1a1c20;--muted:#6b7280;--line:#d7dade;}
+@media (prefers-color-scheme:dark){:root{--bg:#121316;--fg:#e8eaed;--muted:#9aa0a8;--line:#2c2f35;}}
+:root[data-theme=dark]{--bg:#121316;--fg:#e8eaed;--muted:#9aa0a8;--line:#2c2f35;}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 header,footer{padding:24px clamp(16px,4vw,40px)}
 header h1{margin:0 0 6px;font-size:clamp(20px,3vw,28px);letter-spacing:-.02em}
 header p{margin:0;color:var(--muted);max-width:60ch}
 footer{color:var(--muted);border-top:1px solid var(--line);margin-top:16px}
-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:var(--line);padding:1px 5px;border-radius:5px}
-.grid{display:grid;gap:clamp(16px,2.5vw,28px);padding:8px clamp(16px,4vw,40px) 8px;
-  grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
-.card{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;
-  display:flex;flex-direction:column;gap:12px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
-.panel{background:var(--bezel);border-radius:14px;padding:10px;display:flex;justify-content:center}
-.panel img{width:100%;max-width:280px;height:auto;image-rendering:pixelated;
-  border-radius:4px;background:#fff;aspect-ratio:280/480}
-figcaption{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.name{font-weight:600}
-.lang{color:var(--muted);text-transform:uppercase;font-size:.72em;letter-spacing:.06em;
-  border:1px solid var(--line);border-radius:999px;padding:2px 8px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}
+.grid{display:grid;gap:clamp(20px,3vw,34px);padding:8px clamp(16px,4vw,40px) 24px;
+  grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+figure{margin:0;display:flex;flex-direction:column;gap:8px}
+img{width:100%;max-width:280px;height:auto;image-rendering:pixelated;aspect-ratio:280/480}
+figcaption{color:var(--fg);font-size:.92em}
+figcaption .lang{color:var(--muted);text-transform:uppercase;font-size:.85em;letter-spacing:.04em}
 ";
 
 /// Minimal base64 (standard alphabet, padded) — avoids a dependency for one call site.

@@ -30,6 +30,12 @@ use core::sync::atomic::{AtomicU8, Ordering};
 pub enum Lang {
     /// English (the default + fallback).
     En = 0,
+    /// German (Deutsch).
+    De = 1,
+    /// French (Français).
+    Fr = 2,
+    /// Spanish (Español).
+    Es = 3,
 }
 
 impl Lang {
@@ -38,8 +44,32 @@ impl Lang {
     #[must_use]
     fn from_u8(v: u8) -> Self {
         match v {
-            0 => Lang::En,
+            1 => Lang::De,
+            2 => Lang::Fr,
+            3 => Lang::Es,
             _ => Lang::En,
+        }
+    }
+
+    /// A short label for this language (for a picker / the gallery).
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::De => "Deutsch",
+            Lang::Fr => "Français",
+            Lang::Es => "Español",
+        }
+    }
+
+    /// Lowercase ISO-639-1 code (`"en"`, `"de"`, …) — used for the gallery slugs.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Lang::En => "en",
+            Lang::De => "de",
+            Lang::Fr => "fr",
+            Lang::Es => "es",
         }
     }
 }
@@ -61,10 +91,24 @@ pub enum Msg {
     Genres,
     /// "Tracks" tab / header.
     Tracks,
+    /// "Songs" library axis heading (the reference's name for the tracks list).
+    Songs,
     /// "Now Playing" full-page header.
     NowPlaying,
     /// "Settings" (footer gear).
     Settings,
+    /// Settings row: "Bluetooth".
+    SettingsBluetooth,
+    /// Settings row: "Dark mode".
+    SettingsDarkMode,
+    /// Settings row: "Play through folders".
+    SettingsPlayThroughFolders,
+    /// Settings row: "Turn off after".
+    SettingsTurnOffAfter,
+    /// Settings row: "Backlight".
+    SettingsBacklight,
+    /// Settings row: "No redirects when selecting".
+    SettingsNoRedirects,
 
     // --- Now-playing / status ---
     /// Shown in the now-playing strip when nothing is loaded.
@@ -97,8 +141,15 @@ pub const ALL_MESSAGES: &[Msg] = &[
     Msg::Playlists,
     Msg::Genres,
     Msg::Tracks,
+    Msg::Songs,
     Msg::NowPlaying,
     Msg::Settings,
+    Msg::SettingsBluetooth,
+    Msg::SettingsDarkMode,
+    Msg::SettingsPlayThroughFolders,
+    Msg::SettingsTurnOffAfter,
+    Msg::SettingsBacklight,
+    Msg::SettingsNoRedirects,
     Msg::NothingPlaying,
     Msg::BrandWordmark,
     Msg::HealthNeedsAttention,
@@ -109,7 +160,7 @@ pub const ALL_MESSAGES: &[Msg] = &[
 
 /// Every supported [`Lang`], for completeness tests and a future language picker.
 /// Keep in sync with [`Lang`] — add a variant here when you add one above.
-pub const ALL_LANGS: &[Lang] = &[Lang::En];
+pub const ALL_LANGS: &[Lang] = &[Lang::En, Lang::De, Lang::Fr, Lang::Es];
 
 /// Resolve `(lang, m)` to its display string. The match is **exhaustive over both
 /// axes**, so adding a `Lang` or a `Msg` without its translation fails to compile
@@ -123,8 +174,15 @@ pub const fn text(lang: Lang, m: Msg) -> &'static str {
         (Lang::En, Msg::Playlists) => "Playlists",
         (Lang::En, Msg::Genres) => "Genres",
         (Lang::En, Msg::Tracks) => "Tracks",
+        (Lang::En, Msg::Songs) => "Songs",
         (Lang::En, Msg::NowPlaying) => "Now Playing",
         (Lang::En, Msg::Settings) => "Settings",
+        (Lang::En, Msg::SettingsBluetooth) => "Bluetooth",
+        (Lang::En, Msg::SettingsDarkMode) => "Dark mode",
+        (Lang::En, Msg::SettingsPlayThroughFolders) => "Play through folders",
+        (Lang::En, Msg::SettingsTurnOffAfter) => "Turn off after",
+        (Lang::En, Msg::SettingsBacklight) => "Backlight",
+        (Lang::En, Msg::SettingsNoRedirects) => "No redirects when selecting",
         (Lang::En, Msg::NothingPlaying) => "Nothing playing",
         // Brand name — intentionally identical across languages (see `BrandWordmark`).
         (Lang::En, Msg::BrandWordmark) => "SOUL AUDIO",
@@ -132,6 +190,75 @@ pub const fn text(lang: Lang, m: Msg) -> &'static str {
         (Lang::En, Msg::HealthLimitedFeatures) => "Starting with limited features",
         (Lang::En, Msg::HealthDiagnosticCode) => "Diagnostic code",
         (Lang::En, Msg::HealthOpenPlayer) => "Open Soul Audio Player to diagnose",
+
+        // --- German (Deutsch) ---
+        (Lang::De, Msg::Home) => "Start",
+        (Lang::De, Msg::Albums) => "Alben",
+        (Lang::De, Msg::Artists) => "Künstler",
+        (Lang::De, Msg::Playlists) => "Wiedergabelisten",
+        (Lang::De, Msg::Genres) => "Genres",
+        (Lang::De, Msg::Tracks) => "Titel",
+        (Lang::De, Msg::Songs) => "Lieder",
+        (Lang::De, Msg::NowPlaying) => "Wird gespielt",
+        (Lang::De, Msg::Settings) => "Einstellungen",
+        (Lang::De, Msg::SettingsBluetooth) => "Bluetooth",
+        (Lang::De, Msg::SettingsDarkMode) => "Dunkelmodus",
+        (Lang::De, Msg::SettingsPlayThroughFolders) => "Ordner durchspielen",
+        (Lang::De, Msg::SettingsTurnOffAfter) => "Ausschalten nach",
+        (Lang::De, Msg::SettingsBacklight) => "Beleuchtung",
+        (Lang::De, Msg::SettingsNoRedirects) => "Keine Umleitung bei Auswahl",
+        (Lang::De, Msg::NothingPlaying) => "Nichts wird gespielt",
+        (Lang::De, Msg::BrandWordmark) => "SOUL AUDIO",
+        (Lang::De, Msg::HealthNeedsAttention) => "Etwas erfordert Aufmerksamkeit",
+        (Lang::De, Msg::HealthLimitedFeatures) => "Start mit eingeschränkten Funktionen",
+        (Lang::De, Msg::HealthDiagnosticCode) => "Diagnosecode",
+        (Lang::De, Msg::HealthOpenPlayer) => "Soul Audio Player zur Diagnose öffnen",
+
+        // --- French (Français) ---
+        (Lang::Fr, Msg::Home) => "Accueil",
+        (Lang::Fr, Msg::Albums) => "Albums",
+        (Lang::Fr, Msg::Artists) => "Artistes",
+        (Lang::Fr, Msg::Playlists) => "Listes de lecture",
+        (Lang::Fr, Msg::Genres) => "Genres",
+        (Lang::Fr, Msg::Tracks) => "Pistes",
+        (Lang::Fr, Msg::Songs) => "Chansons",
+        (Lang::Fr, Msg::NowPlaying) => "Lecture en cours",
+        (Lang::Fr, Msg::Settings) => "Réglages",
+        (Lang::Fr, Msg::SettingsBluetooth) => "Bluetooth",
+        (Lang::Fr, Msg::SettingsDarkMode) => "Mode sombre",
+        (Lang::Fr, Msg::SettingsPlayThroughFolders) => "Lire les dossiers",
+        (Lang::Fr, Msg::SettingsTurnOffAfter) => "Éteindre après",
+        (Lang::Fr, Msg::SettingsBacklight) => "Rétroéclairage",
+        (Lang::Fr, Msg::SettingsNoRedirects) => "Pas de redirection à la sélection",
+        (Lang::Fr, Msg::NothingPlaying) => "Aucune lecture",
+        (Lang::Fr, Msg::BrandWordmark) => "SOUL AUDIO",
+        (Lang::Fr, Msg::HealthNeedsAttention) => "Un problème est survenu",
+        (Lang::Fr, Msg::HealthLimitedFeatures) => "Démarrage en mode limité",
+        (Lang::Fr, Msg::HealthDiagnosticCode) => "Code de diagnostic",
+        (Lang::Fr, Msg::HealthOpenPlayer) => "Ouvrez Soul Audio Player pour diagnostiquer",
+
+        // --- Spanish (Español) ---
+        (Lang::Es, Msg::Home) => "Inicio",
+        (Lang::Es, Msg::Albums) => "Álbumes",
+        (Lang::Es, Msg::Artists) => "Artistas",
+        (Lang::Es, Msg::Playlists) => "Listas",
+        (Lang::Es, Msg::Genres) => "Géneros",
+        (Lang::Es, Msg::Tracks) => "Pistas",
+        (Lang::Es, Msg::Songs) => "Canciones",
+        (Lang::Es, Msg::NowPlaying) => "Reproduciendo",
+        (Lang::Es, Msg::Settings) => "Ajustes",
+        (Lang::Es, Msg::SettingsBluetooth) => "Bluetooth",
+        (Lang::Es, Msg::SettingsDarkMode) => "Modo oscuro",
+        (Lang::Es, Msg::SettingsPlayThroughFolders) => "Reproducir carpetas",
+        (Lang::Es, Msg::SettingsTurnOffAfter) => "Apagar tras",
+        (Lang::Es, Msg::SettingsBacklight) => "Retroiluminación",
+        (Lang::Es, Msg::SettingsNoRedirects) => "Sin redirección al elegir",
+        (Lang::Es, Msg::NothingPlaying) => "Nada en reproducción",
+        (Lang::Es, Msg::BrandWordmark) => "SOUL AUDIO",
+        (Lang::Es, Msg::HealthNeedsAttention) => "Algo requiere atención",
+        (Lang::Es, Msg::HealthLimitedFeatures) => "Iniciando con funciones limitadas",
+        (Lang::Es, Msg::HealthDiagnosticCode) => "Código de diagnóstico",
+        (Lang::Es, Msg::HealthOpenPlayer) => "Abre Soul Audio Player para diagnosticar",
     }
 }
 

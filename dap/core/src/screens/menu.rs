@@ -16,7 +16,6 @@ use eink_ui::{col, row, Glyph, Icon, List, Role, Space, Spacer, Text, TextScale,
 use embedded_graphics::prelude::*;
 
 use crate::display::{DisplayError, Gray4};
-use crate::i18n::{self, Msg};
 use crate::nav::Screen;
 
 /// Everything [`render`] needs to draw one frame of the menu. Built by the caller
@@ -31,6 +30,10 @@ pub struct MenuView<'a> {
     pub now_playing: &'a str,
     /// Whether the deck is playing (drives the strip's play/pause glyph).
     pub playing: bool,
+    /// Wall-clock time for the status bar, e.g. `"14:30"`.
+    pub time: &'a str,
+    /// Battery charge for the status-bar indicator, per-mille (`0..=1000`).
+    pub battery_permille: u16,
 }
 
 /// Draw the sidebar menu onto `d`: an eyebrow header, the six browse tabs as a
@@ -86,9 +89,8 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
     };
 
     let screen = col((
-        Text::new(i18n::t(Msg::BrandWordmark))
-            .scale(TextScale::Caption)
-            .role(Role::Muted),
+        // The shared status-bar header (identical on every content screen).
+        super::header::status_bar(view.time, view.battery_permille),
         menu,
         Spacer::new(), // push the now-playing strip to the bottom
         row((
@@ -98,6 +100,7 @@ pub fn render<D: DrawTarget<Color = Gray4>>(
         .gap(eink_ui::Space::Sm)
         .align(eink_ui::Align::Center),
     ))
+    .align(eink_ui::Align::Stretch)
     .padding(Space::Md)
     .gap(Space::Md);
 
@@ -154,6 +157,8 @@ mod tests {
             active_tab: Screen::Albums,
             now_playing: "Nothing playing",
             playing: false,
+            time: "14:30",
+            battery_permille: 820,
         }
     }
 

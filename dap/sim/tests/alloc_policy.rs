@@ -94,11 +94,11 @@ fn now_playing_display_path_is_alloc_free() {
     };
     let view = NowPlayingView {
         title: "A Representative Track Title",
+        album: "A Representative Album",
+        artist: "A Representative Artist",
+        cover: None,
         elapsed_s: 65,
         total_s: 200,
-        volume: 0.75,
-        battery_permille: 823,
-        playing: true,
     };
 
     // Warm the display up once outside the measured window (nothing here should

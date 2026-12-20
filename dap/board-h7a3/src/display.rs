@@ -47,6 +47,15 @@ const FB_LEN: usize = STRIDE * H as usize; // 16 800 bytes
 /// Gray4 luma below this → black (`On`). Midpoint, matching `epd_ssd167x::Gray4Adapter`.
 const THRESHOLD: u8 = 8;
 
+/// Whole-screen rotation for the committed frame. The dev panel is mounted
+/// upside-down, so [`present`] rotates every frame 180° on its way to the
+/// controller. **This is the single knob for screen orientation** — set `false`
+/// if the panel is remounted upright. It covers every screen (loading, health,
+/// and the app) because they all commit through [`present`], and it leaves
+/// `SHARED_FB` + the dirty-tracking in logical coordinates (only the output to the
+/// controller is rotated).
+const DISPLAY_ROTATE_180: bool = true;
+
 /// The logical 1bpp frame the App draws (bit set = black). Shared between
 /// [`BoardDisplay::draw_iter`] (called inside `firmware::step`) and [`present`]
 /// (called just after, in the same main task) — sequential, never concurrent and
@@ -189,7 +198,13 @@ pub async fn present(epd: &mut BoardEpd, action: RefreshAction) {
                 } else {
                     BinaryColor::Off
                 };
-                Pixel(Point::new(x as i32, y as i32), color)
+                // Rotate the whole frame 180° on output if the panel is upside-down.
+                let (ox, oy) = if DISPLAY_ROTATE_180 {
+                    (W - 1 - x, H - 1 - y)
+                } else {
+                    (x, y)
+                };
+                Pixel(Point::new(ox as i32, oy as i32), color)
             })
         });
         let _ = epd.draw_iter(pixels);
@@ -199,8 +214,29 @@ pub async fn present(epd: &mut BoardEpd, action: RefreshAction) {
             let _ = epd.refresh_full().await;
         }
         RefreshAction::Partial(area) => {
-            let _ = epd.refresh_partial_area(area).await;
+            // The committed frame is rotated on output, so the partial window must be too.
+            let a = if DISPLAY_ROTATE_180 {
+                rotate_area_180(area)
+            } else {
+                area
+            };
+            let _ = epd.refresh_partial_area(a).await;
         }
         RefreshAction::None => {}
     }
+}
+
+/// 180°-rotate a panel-space rectangle — the partial-refresh window for a
+/// [`DISPLAY_ROTATE_180`] frame. A rect `[x, x+w) × [y, y+h)` maps to
+/// `[W-x-w, W-x) × [H-y-h, H-y)`.
+fn rotate_area_180(area: Rectangle) -> Rectangle {
+    let w = area.size.width as i32;
+    let h = area.size.height as i32;
+    Rectangle::new(
+        Point::new(
+            W as i32 - area.top_left.x - w,
+            H as i32 - area.top_left.y - h,
+        ),
+        area.size,
+    )
 }

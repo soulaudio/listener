@@ -14,15 +14,20 @@ publish = false
 
 # ---------------------------------------------------------------------------
 # Hard-separation guarantee (see docs/plans/2026-11-16-eink-ui-toolkit-design.md
-# §8): this crate depends on ONLY embedded-graphics + heapless, plus an
-# optional `image` crate behind the `std` feature (golden-test PNG export).
-# Nothing soul/dap-specific, ever — this crate is designed to `git mv` out
-# to its own repo + crates.io with no changes.
+# §8): this crate depends on embedded-graphics + heapless + u8g2-fonts (the
+# no_std/no-alloc proportional-font renderer that backs `Text`'s Helvetica
+# faces), plus an optional `image` crate behind the `std` feature (golden-test
+# PNG export). All are generic embedded-graphics-ecosystem crates — nothing
+# soul/dap-specific, ever; this crate is still designed to `git mv` out to its
+# own repo + crates.io with no changes.
 # ---------------------------------------------------------------------------
 [dependencies]
 embedded-graphics = "0.8"
 heapless = "0.9"
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+# Proportional Helvetica bitmap faces for `Text` (matches the reference UI).
+# Pinned to 0.5.x: 0.9 requires rustc 1.81, above this crate's 1.75 floor.
+u8g2-fonts = "0.5.2"
 
 [features]
 default = []

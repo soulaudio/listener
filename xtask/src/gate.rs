@@ -194,6 +194,14 @@ pub fn verify() -> Result<()> {
         "dap",
         &[
             "build",
+            // RELEASE, not debug: the board is only ever flashed in release (the
+            // measured stack/perf reference — debug HardFaults on stack), and since
+            // the OTA bootloader (ADR 0020) split the flash into bootloader/active/dfu
+            // slots the debug build no longer links into the smaller active partition
+            // (it overflows). Release is both what ships and what fits, so that is
+            // what this gate links. (clippy above stays debug — it type-checks without
+            // linking, so it never hits the flash region.)
+            "--release",
             "-p",
             "board-h7a3",
             "--target",

@@ -69,10 +69,10 @@ and `hardware/elec/src/*.ato`.
 | Peripheral | Bus / mode | STM32 pins | Zio header | Status |
 |---|---|---|---|---|
 | **microSD** | SPI3 (blocking) | PC9/PC10/PC11/PC12 | **CN8** | ✅ wired + verified (8 MHz, reads `fLaC`) |
-| **E-paper display** | SPI1 (async) + 4 GPIO | PA5/PA7 + PA6/PD14/PD15/PB9 | **CN7** | 📐 planned (next slice) |
+| **E-paper display** | SPI1 (async) + 4 GPIO | PA5/PA7 + PA6/PD14/PD15/PB9 | **CN7** | ✅ wired + verified (renders the UI; 180° rotation knob) |
 | **Audio DAC** | SAI1_A (I²S master-TX) + 1 GPIO | PE4/PE5/PE6 (+PE3) | **CN9** | 📐 planned |
-| **Rotary encoder** | TIM3 encoder mode + 1 GPIO | PC6/PC7 + PB15 | **CN10** | 📐 planned |
-| **Push-buttons** | GPIO (active-low) | PB12, PE7 (+ onboard B1) | **CN10** | 📐 planned |
+| **Rotary encoder** | TIM3 encoder mode + 1 GPIO | PC6/PC7 + PB15 | **CN10** | 📐 planned (**next slice**) |
+| **Push-buttons** | GPIO (active-low; **B1 active-HIGH**) | PB12, PE7 (+ onboard B1) | **CN10** | 📐 planned (**next slice**) |
 
 **Why it fits with room to spare:** the H7A3 in LQFP144 exposes ~110 GPIO and
 has **two independent SAI blocks + six SPI instances**. Audio uses a *SAI*
@@ -258,17 +258,57 @@ timer**; PC6/PC7 are the only clean TIM3_CH1/CH2 pair broken out to a Zio header
 The push-switch (ENC_SW = the "scroll button" click) is a plain GPIO with
 firmware debounce (10–50 ms); the timer's encoder mode covers only A/B.
 
+#### Using an HW-040 / KY-040 module (the dev encoder on hand)
+The breakout actually being wired is an **HW-040** (a KY-040-family module: an EC11
+on a PCB with a 5-pin header **GND · + · SW · DT · CLK**, 20 detents/rev). It drops
+straight onto the encoder pins above:
+
+| HW-040 pin | Wire | → NUCLEO (CN10) | MCU config |
+|---|---|---|---|
+| CLK | yellow | **PC6** · D16 (TIM3_CH1) | input, pull-up |
+| DT  | green  | **PC7** · D21 (TIM3_CH2) | input, pull-up |
+| SW  | purple | **PB15** · D17 | input, pull-up (active-low) |
+| +   | grey   | **3V3 rail** (CN8 pin 7) — **NOT 5V** | — |
+| GND | brown  | **GND rail** (CN8 pin 11/13) | — |
+
+Module-specific notes (why this differs from the bare-EC11 row above):
+- **Power it from 3V3, never 5V.** The module is silk-labelled 5V, but it's a passive
+  encoder + resistors — at **3V3 its CLK/DT/SW swing 0–3V3, directly safe for the
+  STM32's 3.3 V pins** (no level shifter). Feeding 5V would push 5V onto PC6/PC7/PB15
+  through the pull-ups. (The "needs level shifting at 3.3 V" caveat in the module FAQ
+  is about driving a *5 V* MCU — the reverse of our case.)
+- **Pull-ups:** most HW-040 boards carry onboard **10 kΩ pull-ups on CLK/DT** (two SMD
+  resistors by those pins — clones vary) and usually **none on SW**. Enabling the MCU's
+  **internal pull-ups on all three** is correct either way (a parallel onboard pull-up
+  just lowers the effective resistance — harmless), so firmware uses `Pull::Up` on
+  PC6/PC7/PB15 regardless. Idle high; a turn/press pulls the line low (active-low — note
+  this is the *opposite* of B1).
+- **Bounce + detents:** HW-040 contacts bounce, and its detent rests on a full
+  quadrature cycle (the well-known "advances every other click" trait), so firmware
+  enables the **TIM3 input filter** and scales the raw count → detents; both tuned once
+  on hardware.
+
 ### Push-buttons (momentary, active-low)
 | Signal | STM32 | Zio (CN10) | AF / role | Wire |
 |---|---|---|---|---|
-| BTN1 | PB12 | D19 (pin 7)  | GPIO in, pull-up | purple |
-| BTN2 | PE7  | D41 (pin 20) | GPIO in, pull-up | purple |
-| onboard **B1** USER | PC13 | (on-board, no wiring) | GPIO in | — |
+| BTN1 | PB12 | D19 (pin 7)  | GPIO in, pull-up, **active-low** | purple |
+| BTN2 | PE7  | D41 (pin 20) | GPIO in, pull-up, **active-low** | purple |
+| onboard **B1** USER | PC13 | (on-board, no wiring) | GPIO in, **pull-down, active-HIGH** | — |
 
 Buttons are inputs → **purple** (label each, since several share the colour).
-One leg to the GPIO, the other to a CN10 GND pin; pressed = low. The onboard B1
-is a free third input for bring-up. Scale button count up later from the many
-free CN9/CN10 I/O pins (§6) with no re-plan.
+The **wired** buttons + the encoder switch are **active-low**: one leg to the GPIO,
+the other to a CN10 GND pin, internal **pull-up**, **pressed = low**.
+
+> **⚠ B1 is the odd one out — active-HIGH.** The on-board B1 USER button is tied to
+> PC13 for the STM32 tamper/wake default (SB82 ON / SB81 OFF), so it reads
+> **pressed = HIGH** and needs **INPUT + pull-down** (rising-edge) — the *opposite*
+> polarity from every wired button above. Firmware must read B1 **inverted**.
+> Because it's on-board (zero wiring) it's the ideal first input for a controls
+> bring-up. Verified against UM2408 / the NUCLEO-144 user manual (the USER button is
+> input, pull-down, active-high).
+
+The onboard B1 is a free third input for bring-up. Scale button count up later from
+the many free CN9/CN10 I/O pins (§6) with no re-plan.
 
 ---
 
@@ -342,7 +382,13 @@ This doc is the hardware plan; the firmware lands per-slice during each bring-up
 - Display slice: async SPI1 adapter, 280×480 geometry from the profile,
   deep-sleep power-safety — warrants its own brainstorm→spec→plan.
 - Audio slice: SAI1 master-TX in I²S mode, 44.1/48 kHz, optional XSMT mute GPIO.
-- Controls slice: TIM3 encoder mode + debounced GPIO buttons.
+- **Controls slice** (encoder + buttons → the App's input), the next bring-up:
+  - **Port contract:** the App consumes `dap_core::ports::Controls::poll() -> Option<InputEvent>`, where `InputEvent = Rotate(i8) | Press | LongPress`. The *board* owns debounce, detent coalescing, and the long-press threshold, and hands the App already-cooked events (alloc-free, same shape as `Storage`/`Display`).
+  - **Adapter:** add a `BoardControls` in the board crate (mirror `BoardDisplay`) that `impl Controls + HealthCheck`, and pass it as the `Controls` argument to `App::new` in `main.rs` in place of `StubControls`.
+  - **Pin profile (drift gate):** declare a `CONTROLS` DevPin profile in `dap_hw_spec::devboard` listing every pin the slice names — **PC6, PC7, PB15** (encoder) plus **PC13** (B1) and/or **PB12 / PE7** (wired buttons). ADR 0007's gate (`dap-arch-tests::hardware_slices::the_devboard_pins_the_board_uses_are_declared_in_the_profile`) text-scans `main.rs` pin tokens against `devboard.rs`, so every `p.PCx`/`p.PBx`/`p.PEx` the board touches must appear in that profile text.
+  - **Decode:** encoder A/B via **TIM3 hardware encoder mode** (`embassy_stm32::timer::qei::Qei` — verify it's exposed for TIM3 on the pinned embassy-stm32 0.6); `poll` reads the counter delta and coalesces it into `Rotate(n)`. The switches are polled `Input` reads + a software debounce (10–50 ms) + a long-press timer. **Polarity differs per the §5 note:** ENC_SW / BTN1 / BTN2 = pull-up, active-low; **B1 / PC13 = pull-down, active-HIGH** (read inverted). The embassy `exti` feature is currently **off** in `board-h7a3/Cargo.toml` — either poll inside `poll`, or add `exti` for edge IRQs.
+  - **Gesture map (today's provisional `App::map_input`):** list/grid screens → Rotate = move selection, Press = advance (wraps), LongPress = toggle the header toolbar; Now Playing → Rotate = volume, Press = play/pause, LongPress = next track. **Not yet wired: drill-into-item and go-back** — the `dap_core::nav::Nav` machine (drill_in/back/history) exists but is unused, and embedding it in `App` by value once HardFaulted; wiring it is a follow-up once the input path is proven.
+  - **Phasing:** bring up **B1 alone first** (zero wiring — proves the whole `Controls` → `map_input` → immediate-partial-refresh path on the panel and de-risks debounce / long-press / `HealthCheck` / the pin gate), then wire the **encoder** for real rotational scroll, then wire **drill-in / back / tab-switch** so every screen is reachable.
 
 ---
 

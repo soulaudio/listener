@@ -21,11 +21,12 @@ use defmt_rtt as _;
 use panic_probe as _;
 
 use embassy_executor::Spawner;
-use embassy_stm32::gpio::{Level, Output, Speed};
+use embassy_stm32::gpio::{Input, Level, Output, Pull, Speed};
 use embassy_stm32::mode::Blocking;
 use embassy_stm32::spi::mode::Master;
 use embassy_stm32::spi::{Config as SpiConfig, Spi};
 use embassy_stm32::time::Hertz;
+use embassy_stm32::timer::qei::{Config as QeiConfig, Qei, QeiMode};
 use embassy_stm32::usb;
 use embassy_stm32::{bind_interrupts, peripherals, Peri};
 use embassy_time::{Delay, Duration, Timer};
@@ -51,7 +52,7 @@ use dap_core::app::{App, AppConfig};
 use dap_core::display::refresh::RefreshAction;
 use dap_core::firmware;
 use dap_core::obs;
-use dap_core::stub::{StubControls, StubPower, StubSink};
+use dap_core::stub::{StubPower, StubSink};
 // StubDisplay is only the Display port when a dev harness (display-bringup / eink-bench)
 // owns the panel; the normal build uses the real `display::BoardDisplay`.
 #[cfg(any(feature = "display-bringup", feature = "eink-bench"))]
@@ -659,6 +660,10 @@ mod eink_bench;
 #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
 mod display;
 
+/// Real GPIO controls (B1 USER button now; rotary encoder later). Always compiled —
+/// it is the `Controls` port the App holds regardless of the active display harness.
+mod controls;
+
 /// The e-ink driver (incl. its 16.8 KiB framebuffer) lives in this static, not on the
 /// main-task stack — see the build site in `main`.
 #[cfg(all(not(feature = "display-bringup"), not(feature = "eink-bench")))]
@@ -710,6 +715,27 @@ type DevVolumeMgr = VolumeManager<DevSdCard, FixedTime>;
 static VOLUME_MGR: StaticCell<DevVolumeMgr> = StaticCell::new();
 static TRACK_NAME: StaticCell<[u8; 12]> = StaticCell::new();
 static TRACK_NAMES: StaticCell<[&'static str; 1]> = StaticCell::new();
+
+/// Number of 4 KiB `CachedSource` blocks the device library caches (32 KiB static,
+/// inside `LIBRARY_CELL`). The `SdSource`'s own 512 B sector buffer is NOT enough:
+/// every `IndexReader` field access seeks before reading, and `SdSource`
+/// invalidates its buffer on every seek — so at `N = 0` each `resolve` re-fetches a
+/// sector over SPI, and an unchanged browse window is re-read in full on every
+/// render. `N = 8` holds the browse working set resident, collapsing a repeated
+/// 8-row window from ~650 physical reads / 20 renders to ~3 (measured by dap-core's
+/// `block_cache_eliminates_repeated_window_reads`).
+const LIBRARY_CACHE_BLOCKS: usize = 8;
+
+/// The device music library, read from the card-baked `.soulidx` catalog over an
+/// [`storage_fat32::SdSource`] on its index file, block-cached by
+/// [`LIBRARY_CACHE_BLOCKS`]. Lives in a `StaticCell` because it outlives the main
+/// loop and is borrowed into `firmware::step` every tick (an un-baked card falls
+/// back to a fixture instead).
+type DapLibrary = dap_core::sd_library::SdLibrary<
+    storage_fat32::SdSource<DevSdCard, FixedTime>,
+    LIBRARY_CACHE_BLOCKS,
+>;
+static LIBRARY_CELL: StaticCell<DapLibrary> = StaticCell::new();
 
 /// The SPI clock the card is actually running at after `mount_sd` (the run clock if the
 /// post-init re-clock verified, else the init clock), so the bench can disclose the real
@@ -1106,8 +1132,15 @@ fn make_display() -> DapDisplay {
     StubDisplay
 }
 
-type Dap =
-    App<StubSink, DapStorage, &'static mut [i32], StubPower, StubControls, DapDisplay, PRELOAD>;
+type Dap = App<
+    StubSink,
+    DapStorage,
+    &'static mut [i32],
+    StubPower,
+    controls::BoardControls,
+    DapDisplay,
+    PRELOAD,
+>;
 
 /// `App` is large -- it holds an `AudioPlayer` holding a full `AnyDecoder`
 /// by value -- so it is built once at boot and moved into static storage via
@@ -1376,6 +1409,40 @@ async fn main(spawner: Spawner) {
         }
     };
 
+    // Open the card-baked `.soulidx` catalog NOW, while `storage` is still ours (the
+    // `&self` borrow ends here, before `storage` moves into the App below). An
+    // un-baked card has no `.soulidx` → `Err`, handled with a fixture fallback later.
+    let index_source = storage.open_index_source();
+
+    // Controls input (the real GPIO `Controls` port, replacing `StubControls`): the
+    // HW-040 rotary encoder on TIM3 quadrature mode (A = PC6/CH1, B = PC7/CH2) with
+    // its active-low switch on PB15, plus the active-HIGH on-board B1 on PC13. All
+    // pins are declared in `dap_hw_spec::devboard::CONTROLS` (ADR 0007 drift gate).
+    // Rotate moves the list selection; a press advances / a long press toggles the
+    // header toolbar (`App::map_input`). Internal pull-ups on the encoder A/B are
+    // robust whether or not the HW-040 board carries its own; the switch (active-low)
+    // and B1 (active-high) pulls match their polarity.
+    for dpin in devboard::CONTROLS {
+        obs::info!(
+            "board-h7a3: controls pin {=str} = {=str} ({=str})",
+            dpin.signal,
+            dpin.pin,
+            dpin.header
+        );
+    }
+    let qei_cfg = QeiConfig {
+        ch1_pull: Pull::Up,
+        ch2_pull: Pull::Up,
+        mode: QeiMode::Mode3, // x4 counting (both edges of both channels)
+        auto_reload: u16::MAX,
+    };
+    let qei = Qei::new(p.TIM3, p.PC6, p.PC7, qei_cfg);
+    let board_controls = controls::BoardControls::new(
+        qei,
+        Input::new(p.PB15, Pull::Up),   // encoder switch, active-low
+        Input::new(p.PC13, Pull::Down), // on-board B1, active-high
+    );
+
     // `init_with` (not `init`) so the large `App` is constructed in-place inside
     // `APP_CELL`'s storage rather than built on `main`'s stack and moved — the
     // documented `StaticCell` guidance for big `T` ("If T is big, [init] is likely
@@ -1386,7 +1453,7 @@ async fn main(spawner: Spawner) {
             StubSink,
             storage,
             StubPower,
-            StubControls,
+            board_controls,
             make_display(),
             AppConfig::default(),
             board_scratch,
@@ -1437,11 +1504,40 @@ async fn main(spawner: Spawner) {
     let mut now_ms: u64 = 0;
     const PERIOD_MS: u64 = 20;
 
+    // The music library the UI reads: the real SD-baked `.soulidx` catalog if the
+    // card is baked, else a built-in fixture so an un-baked card still shows a
+    // browsable list rather than a blank panel.
+    let fixture = dap_core::library::FixtureLibrary;
+    let sd_library: Option<&'static DapLibrary> = match index_source {
+        Ok(src) => {
+            obs::info!("board-h7a3: .soulidx catalog opened — browsing the SD library");
+            let lib: &'static DapLibrary =
+                LIBRARY_CELL.init(dap_core::sd_library::SdLibrary::new(src));
+            Some(lib)
+        }
+        Err(e) => {
+            obs::warn!(
+                "board-h7a3: no .soulidx catalog ({}) — browsing the built-in fixture library",
+                defmt::Debug2Format(&e)
+            );
+            None
+        }
+    };
+    let library: &dyn dap_core::library::Library = match sd_library {
+        Some(lib) => lib,
+        None => &fixture,
+    };
+
+    // Land on the Albums list so the panel opens straight into the routed library
+    // browse view (the clearest on-device proof of the data path) rather than the
+    // empty now-playing screen.
+    app.set_screen(dap_core::nav::Screen::Albums);
+
     loop {
         // The one run-loop step this board and `dap-sim`'s
         // `tests/firmware_step.rs` both call -- see `dap_core::firmware`'s
         // module docs ("test what you ship").
-        let outcome = firmware::step(app, now_ms, &mut last_render_ms);
+        let outcome = firmware::step(app, now_ms, &mut last_render_ms, library);
 
         if outcome.tick.play_pause_toggled {
             obs::info!("board-h7a3: play/pause toggled");

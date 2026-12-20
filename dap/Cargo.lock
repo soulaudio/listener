@@ -560,10 +560,14 @@ dependencies = [
  "eink-specs",
  "eink-ui",
  "embedded-graphics",
+ "embedded-io 0.6.1",
  "heapless",
  "libm",
+ "soul-audio-catalog",
  "soul-audio-core",
  "soul-audio-engine",
+ "soul-audio-index",
+ "soul-audio-repository",
 ]
 
 [[package]]
@@ -577,6 +581,7 @@ dependencies = [
  "criterion",
  "dap-core",
  "eink-content",
+ "eink-ui",
  "embedded-graphics",
  "embedded-io 0.6.1",
  "embedded-io-adapters",
@@ -729,6 +734,7 @@ version = "0.1.0"
 dependencies = [
  "embedded-graphics",
  "heapless",
+ "u8g2-fonts",
 ]
 
 [[package]]
@@ -2535,6 +2541,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46"
 
 [[package]]
+name = "soul-audio-artbake"
+version = "0.1.0"
+dependencies = [
+ "embedded-io 0.6.1",
+ "image",
+ "soul-audio-catalog",
+ "soul-audio-core",
+]
+
+[[package]]
 name = "soul-audio-catalog"
 version = "0.1.0"
 dependencies = [
@@ -2561,8 +2577,19 @@ name = "soul-audio-index"
 version = "0.1.0"
 dependencies = [
  "embedded-io 0.6.1",
+ "soul-audio-artbake",
  "soul-audio-catalog",
  "soul-audio-core",
+]
+
+[[package]]
+name = "soul-audio-repository"
+version = "0.1.0"
+dependencies = [
+ "embedded-io 0.6.1",
+ "soul-audio-catalog",
+ "soul-audio-core",
+ "soul-audio-index",
 ]
 
 [[package]]
@@ -2831,6 +2858,15 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "u8g2-fonts"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "132e15484caa39440cc9d6317c1f1980a13259234e630db2270ea2a2b1e5c4a2"
+dependencies = [
+ "embedded-graphics-core",
+]
 
 [[package]]
 name = "unicode-ident"

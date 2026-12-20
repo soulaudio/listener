@@ -23,11 +23,16 @@ embedded-io-adapters = { version = "0.6", features = ["std"] }
 # `SimDisplay::save_png` -- dumps the framebuffer for eyeballing in tests.
 # Matches the version/feature set the root workspace's eink-testing crate
 # already pins (crates/eink/eink-testing/Cargo.toml) for consistency.
-image = { version = "0.25", features = ["png"] }
+image = { version = "0.25", features = ["png", "jpeg"] }
 
 # The shared no_std bring-up pattern (the `eink_preview` bin renders it at the dev
 # panel's 280x480, in sync with what board-h7a3 draws on the panel).
 eink-content = { path = "../eink-content" }
+
+# Direct access to eink-ui's `Icon` / `Glyph` for the `iconcheck` bin, which renders
+# the content-header action glyphs large for 1:1 visual review. Workspace-pinned,
+# the same build dap-core's screens use.
+eink-ui = { workspace = true }
 
 # Live preview window for `eink_preview --window` (pure-Rust, no SDL/native dep on
 # Windows). Optional so default/CI builds don't pull a GUI stack.
