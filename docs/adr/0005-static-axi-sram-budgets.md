@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14 (recorded; the decision predates this record)
-- Enforced by: `dap/arch-tests/tests/budget.rs` + a compile-time `assert!` in `dap/board-h7a3/src/main.rs`
+- Enforced by: `dap/arch-tests/tests/budget.rs` + a compile-time `assert!` in `dap/board-h7a3/src/main.rs`; per-ADR test `dap/arch-tests/tests/adr_0005_static_axi_sram_budgets.rs`
 
 ## Context
 

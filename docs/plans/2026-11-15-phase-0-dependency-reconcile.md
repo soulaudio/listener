@@ -60,7 +60,7 @@ opt-level = 3
 - [ ] **Step 4: Verify resolution (no build, path override wins)**
 
 Run: `cargo tree -p soul-audio-core 2>&1 | head -3`
-Expected: resolves to `soul-audio-core v… (D:\dev\soulaudio\soul-audio-core\crates\soul-audio-core)` — no error.
+Expected: resolves to `soul-audio-core v… (../soul-audio-core/crates/soul-audio-core)` — no error.
 
 - [ ] **Step 5: Verify the salvage crates still check (nothing regressed)**
 

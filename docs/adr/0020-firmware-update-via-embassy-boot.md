@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-18
-- Enforced by: convention — `tools/check-forbid-unsafe.sh` enumerates the forbid-unsafe crates and documents `dap/bootloader` as the sole deliberate exception; plus the on-hardware boot + rollback test
+- Enforced by: `tools/check-forbid-unsafe.sh` enumerates the forbid-unsafe crates and documents `dap/bootloader` as the sole deliberate exception; plus the on-hardware boot + rollback test; per-ADR test `dap/arch-tests/tests/adr_0020_firmware_update_via_embassy_boot.rs`
 
 ## Context
 

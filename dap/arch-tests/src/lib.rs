@@ -34,3 +34,4 @@
 
 pub mod adr;
 pub mod candidates;
+pub mod wiring;

@@ -2,7 +2,9 @@
   "mcpServers": {
     "embedded-debugger": {
       "command": "embedded-debugger-mcp",
-      "args": ["serve"],
+      "args": [
+        "serve"
+      ],
       "env": {
         "RUST_LOG": "info"
       }
@@ -11,7 +13,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/creativec09/stm32.git",
+        "git+https://github.com/creativec09/stm32.git@30b58c423ac7",
         "stm32-mcp-docs"
       ]
     }

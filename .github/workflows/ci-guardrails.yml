@@ -1,0 +1,74 @@
+name: CI - Guardrails
+
+# The repo-standard checks, on every PR and push to main, docs-only changes
+# included (docs/guardrails/gates.md). Mirrors the pre-push hook's guardrail
+# commands; the build/test gate itself is ci-firmware.yml.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guardrails-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  guardrails:
+    name: guardrails (conventions, ADRs, size, toolchain, agent config)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # Full history: the PR commit range and the landed headers need it.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # dap/arch-tests path-depends on soul-audio-core (pinned sibling, ADR 0008).
+      - uses: ./.github/actions/checkout-soul-audio-core
+
+      - uses: dtolnay/rust-toolchain@1.100.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            dap -> target
+
+      - name: Commit checker vs the shared vectors (ADR 0021)
+        run: cargo xtask commit-vectors
+
+      - name: PR commits (merge-base..HEAD)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "$BASE"
+          cargo xtask check-commits "origin/$BASE..HEAD"
+
+      - name: Landed headers on main
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            cargo xtask check-main "$BEFORE..HEAD"
+          else
+            cargo xtask check-main "HEAD~1..HEAD"
+          fi
+
+      - name: ADR registry + coverage, per-ADR tests 0021-0023 (size, toolchain, agent config)
+        working-directory: dap
+        run: >-
+          cargo test -p dap-arch-tests
+          --test adr_registry --test adr_0021_commit_convention
+          --test adr_0022_agent_config --test adr_0023_size_and_toolchain
+
+      - name: Agent config (ADR 0022)
+        run: python3 scripts/guardrails/agent-config-check.py .

@@ -126,6 +126,22 @@ pub const FIRMWARE_UPDATE_EMBASSY_BOOT: Adr = Adr {
     title: "Over-USB firmware update via embassy-boot A/B; the bootloader is the lone unsafe crate",
 };
 
+pub const COMMIT_CONVENTION: Adr = Adr {
+    id: "0021",
+    slug: "commits-and-pr-titles-follow-the-shared-convention",
+    title: "Commits and PR titles follow the shared convention",
+};
+pub const AGENT_CONFIG: Adr = Adr {
+    id: "0022",
+    slug: "agent-config-lives-in-the-repo",
+    title: "Agent config lives in the repo",
+};
+pub const SIZE_AND_TOOLCHAIN: Adr = Adr {
+    id: "0023",
+    slug: "size-limits-and-the-toolchain-pin-are-gates",
+    title: "Size limits and the toolchain pin are gates",
+};
+
 /// Every registered ADR. `every_adr_is_registered` holds this in 1:1 agreement
 /// with the `docs/adr/` corpus, the README index, and `tools/adr-paths.sh`.
 pub const ALL: &[&Adr] = &[
@@ -149,4 +165,7 @@ pub const ALL: &[&Adr] = &[
     &SLICE_HEALTH,
     &USB_IDENTITY,
     &FIRMWARE_UPDATE_EMBASSY_BOOT,
+    &COMMIT_CONVENTION,
+    &AGENT_CONFIG,
+    &SIZE_AND_TOOLCHAIN,
 ];

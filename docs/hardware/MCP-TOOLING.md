@@ -24,7 +24,8 @@ grepping. Both are MIT-licensed and were reviewed before being wired in.
 
 ### 2. `stm32-docs` — STM32 reference lookup
 
-- Source: <https://github.com/creativec09/stm32> (MIT), run via `uvx`
+- Source: <https://github.com/creativec09/stm32> (MIT), run via `uvx` from a pinned
+  commit (`git+https://github.com/creativec09/stm32.git@<sha>` in `.mcp.json`)
 - Semantic search over STM32 documentation plus HAL/LL reference and
   peripheral/init/DMA/interrupt lookups. Covers STM32H7. Replaces the manual
   UM2408 / reference-manual PDF grepping we did for the CN7/CN8 pinout.
@@ -40,15 +41,17 @@ grepping. Both are MIT-licensed and were reviewed before being wired in.
 ## Prerequisites (one-time, per machine)
 
 ```sh
-# embedded-debugger (installs the binary to ~/.cargo/bin, which is on PATH)
-cargo install --git https://github.com/adancurusul/embedded-debugger-mcp embedded-debugger-mcp
-
-# its bundled Claude Code skill + local plugin (-> ~/.claude/skills, ~/.claude/plugins/local)
-embedded-debugger-mcp skill install --target claude
+# embedded-debugger, pinned to a reviewed commit (installs into cargo's bin dir)
+cargo install --git https://github.com/adancurusul/embedded-debugger-mcp --rev b6d4d8b3c35178104c2e45a7a180cca1f8adf81a embedded-debugger-mcp
 
 # stm32-docs needs `uv` on PATH (provides uvx); no API key, no account
 #   https://astral.sh/uv
 ```
+
+The workflow skill is committed in this repo (`.claude/skills/embedded-debugger/`), so do
+**not** run `embedded-debugger-mcp skill install`: that writes a machine-level copy that
+drifts from the repo. `.claude/requires.yaml` lists the programs; bump the pinned commits
+here and in `.mcp.json` deliberately (`docs/guardrails/agent-config.md`).
 
 A probe-rs-supported probe is required for `embedded-debugger` (we use the
 on-board ST-LINK V3).

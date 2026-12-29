@@ -3,8 +3,8 @@ resolver = "2"
 members = ["core", "sim", "board-h7a3", "arch-tests", "epd-ssd167x", "storage-fat32", "hw-spec", "msc-scsi", "usb-protocol", "eink-content"]
 
 [workspace.dependencies]
-# Sibling repo D:/dev/soulaudio/soul-audio-core, two levels up from this file
-# (dap/Cargo.toml -> dap/ -> listener-gh/ -> soulaudio/).
+# Sibling repo ../soul-audio-core (next to this checkout), two levels up from this file
+# (dap/Cargo.toml -> dap/ -> <checkout>/ -> its parent).
 # embedded-profile: stereo-only DAP target — drops the surround/multichannel
 # decoders (dead code on a stereo DAC) to fit the H7A3 SRAM budget. Surround
 # source files are downmixed to stereo at DAP import (see soul-audio-core's

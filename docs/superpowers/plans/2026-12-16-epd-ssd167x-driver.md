@@ -16,7 +16,7 @@
 - `embedded-graphics = "0.8.1"` (must match eink-ui/eink-specs/dap-core).
 - `epd-waveshare` stays BANNED (ADR 0009) — LUTs are ported from the public `waveshareteam/e-Paper` C reference, not that crate.
 - The **production `Gdem0397t81p` path (LUTS=None) must emit the identical SPI byte stream** as today — the existing byte-level tests are the regression lock.
-- Two workspaces: the driver + arch-tests live in `D:/dev/soulaudio/listener/dap`; `eink-specs` + `xtask` live in the outer `D:/dev/soulaudio/listener`. Run `cargo fmt --all` (in `dap`) before every commit.
+- Two workspaces: the driver + arch-tests live in `<repo>/dap`; `eink-specs` + `xtask` live in the outer `<repo>`. Run `cargo fmt --all` (in `dap`) before every commit.
 - Logging (if any added) only via the `obs` facade (ADR 0017) — the driver currently logs nothing; keep it that way.
 
 ## File Structure

@@ -14,7 +14,7 @@
 - **Timing uses `embassy_time::Instant`, NOT DWT CYCCNT** (a plan-level refinement of the spec's §6 suggestion): enabling DWT on the STM32H7 M7 can require a `DWT->LAR` unlock that is a raw register write — incompatible with `#![forbid(unsafe_code)]`. SD reads are I/O-bound (ms-scale), so `embassy_time::Instant` resolution is more than adequate. Note this deviation in the bench's doc comment.
 - The re-clock target lives ONLY in `dap_hw_spec::devboard` (ADR 0007 — dev-board wiring facts in one declared place). Default `SD_SPI_RUN_HZ = 8_000_000` (conservative for jumper wiring).
 - All firmware logging goes through `dap_core::obs::{info,warn,error}!` (ADR 0017). The bench is new firmware code, so it must use `obs`.
-- `dap/` is its own Cargo workspace — run cargo from `D:/dev/soulaudio/listener/dap`.
+- `dap/` is its own Cargo workspace — run cargo from `<repo>/dap`.
 - Multi-block reads and oversized `CAP` are OUT OF SCOPE (spec §2 non-goals).
 - Before finishing any task, run `cargo fmt --all` then `cargo fmt --all -- --check` (the pre-commit hook enforces fmt).
 
@@ -127,8 +127,8 @@ Expected: PASS; prints `blocks_per_call=1.00 calls_per_KiB=2.00` (or lower).
 - [ ] **Step 5: fmt + commit**
 
 ```bash
-cd D:/dev/soulaudio/listener/dap && cargo fmt --all
-cd D:/dev/soulaudio/listener
+cd <repo>/dap && cargo fmt --all
+cd <repo>
 git add dap/storage-fat32/tests/read_amplification.rs
 git commit -m "test(storage-fat32): read-amplification proxy + single-block perf budget"
 ```
@@ -251,8 +251,8 @@ Expected: RTT shows `[bench] TTFB … us`, `[bench] read … -> N KiB/s`, `[benc
 - [ ] **Step 4: fmt + commit**
 
 ```bash
-cd D:/dev/soulaudio/listener/dap && cargo fmt --all
-cd D:/dev/soulaudio/listener
+cd <repo>/dap && cargo fmt --all
+cd <repo>
 git add dap/board-h7a3/Cargo.toml dap/board-h7a3/src/bench.rs dap/board-h7a3/src/main.rs
 git commit -m "feat(board-h7a3): dev storage benchmark (feature bench) — 400kHz baseline <N> KiB/s"
 ```
@@ -355,8 +355,8 @@ Expected: RTT shows `[storage] SPI re-clocked to 8000000 Hz (verified)`, the boo
 - [ ] **Step 5: fmt + commit**
 
 ```bash
-cd D:/dev/soulaudio/listener/dap && cargo fmt --all
-cd D:/dev/soulaudio/listener
+cd <repo>/dap && cargo fmt --all
+cd <repo>
 git add dap/hw-spec/src/devboard.rs dap/board-h7a3/src/main.rs
 git commit -m "feat(board-h7a3): re-clock SPI3 to 8MHz after SD init (verified, falls back) — <N> KiB/s"
 ```
@@ -447,8 +447,8 @@ Expected: first FAIL (missing helpers / wrong signature), then PASS (4 tests: ex
 - [ ] **Step 3: fmt + commit**
 
 ```bash
-cd D:/dev/soulaudio/listener/dap && cargo fmt --all
-cd D:/dev/soulaudio/listener
+cd <repo>/dap && cargo fmt --all
+cd <repo>
 git add dap/sim/tests/fat32_pipeline_e2e.rs
 git commit -m "test(dap-sim): broaden FAT32->decode->sink e2e (FLAC, ALAC, seek)"
 ```
@@ -496,8 +496,8 @@ Expected: RTT logs `[bench] track0 first 16 bytes: …` — a stable hex prefix 
 - [ ] **Step 3: fmt + commit**
 
 ```bash
-cd D:/dev/soulaudio/listener/dap && cargo fmt --all
-cd D:/dev/soulaudio/listener
+cd <repo>/dap && cargo fmt --all
+cd <repo>
 git add dap/board-h7a3/src/bench.rs dap/board-h7a3/src/main.rs
 git commit -m "feat(board-h7a3): on-hardware byte-exact track-0 prefix probe in the bench path"
 ```

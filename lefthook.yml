@@ -1,4 +1,4 @@
-# lefthook.yml — git hooks for Soul Audio Listener.
+# lefthook.yml — git hooks for Soul Audio Listener (docs/guardrails/gates.md).
 #
 # Requires the lefthook binary. Install one of:
 #   go install github.com/evilmartians/lefthook@latest
@@ -14,7 +14,16 @@
 # Embassy-0.1 firmware stack was retired); it stays fmt-only here.
 pre-commit:
   commands:
+    # Format the staged Rust files and re-stage them, before the fmt-check below.
+    # `--edition 2021` matches every crate in the three workspaces.
+    fmt:
+      priority: 1
+      glob: "*.rs"
+      run: rustfmt --edition 2021 {staged_files}
+      stage_fixed: true
+
     checks:
+      priority: 2
       glob: "*.{rs,toml}"
       run: cargo xtask precommit
 
@@ -50,20 +59,37 @@ pre-commit:
       glob: "{docs/adr/**,dap/arch-tests/**,tools/adr-paths.sh}"
       run: cd dap && cargo test -p dap-arch-tests --test adr_registry --quiet
 
-# Commit-message policy: Conventional Commits + a clean history (no AI /
-# attribution trailers). Pure-Rust check so it behaves identically on every
-# platform — `{1}` is the path to the commit-message file git passes in.
+# Commit-message convention (ADR 0021, docs/guardrails/workflow.md). Pure-Rust
+# check so it behaves identically on every platform — `{1}` is the path to the
+# commit-message file git passes in.
 commit-msg:
   commands:
     policy:
       run: cargo xtask check-commit-msg {1}
 
-# Full gate before pushing: everything `precommit` does, plus the dap/
-# board-h7a3 thumbv7em cross-checks (clippy + build) and `cargo test` for the
-# dap/ workspace. This mirrors the authoritative CI gate (the
-# fmt-dap/clippy-dap/test-dap/build-board-h7a3 jobs in
-# .github/workflows/ci.yml).
+# Before pushing (in order; piped, so the first failure stops the rest):
+# - gate: everything `precommit` does, plus the dap/ board-h7a3 thumbv7em
+#   cross-checks (clippy + release build), `cargo test` for the dap/ workspace
+#   (every architecture test included) and the eink-ui builds + tests. Mirrors
+#   the authoritative CI gate (.github/workflows/ci-firmware.yml).
+# - commit-vectors: the commit checker vs the 53 shared cases (ADR 0021).
+# - guardrails: the ADR registry + coverage gate and the per-ADR tests for the
+#   commit convention, agent config, size limits and toolchain pin (0021-0023).
+#   `gate` already ran them inside `cargo test`; this names them on their own so
+#   a docs-only failure is obvious. Same command as CI - Guardrails.
+# - agent-config: the vendored shared checker (ADR 0022).
 pre-push:
+  piped: true
   commands:
     gate:
+      priority: 1
       run: cargo xtask verify
+    commit-vectors:
+      priority: 2
+      run: cargo xtask commit-vectors
+    guardrails:
+      priority: 3
+      run: cd dap && cargo test -p dap-arch-tests --test adr_registry --test adr_0021_commit_convention --test adr_0022_agent_config --test adr_0023_size_and_toolchain
+    agent-config:
+      priority: 4
+      run: python3 scripts/guardrails/agent-config-check.py .

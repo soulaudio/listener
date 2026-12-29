@@ -47,9 +47,9 @@ test = false
 bench = false
 
 [dependencies]
-# Sibling repo D:/dev/soulaudio/soul-audio-core, three levels up from this
-# file (tools/mcu-stackprobe/Cargo.toml -> tools/ -> listener-gh/ ->
-# soulaudio/). embedded-profile: the stereo DAP target profile (drops the
+# Sibling repo ../soul-audio-core (next to this checkout), three levels up from this
+# file (tools/mcu-stackprobe/Cargo.toml -> tools/ -> <checkout>/ ->
+# its parent). embedded-profile: the stereo DAP target profile (drops the
 # surround-Opus AnyDecoder variant) — see dap/Cargo.toml's workspace.dependencies
 # comment for the full rationale; mirrored here since this harness measures
 # the same decode path the DAP board will run.

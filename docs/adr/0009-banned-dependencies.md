@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14 (recorded; the decision predates this record)
-- Enforced by: the CI *Architecture boundaries* job (`cargo tree` grep)
+- Enforced by: the CI *Architecture boundaries* job (`cargo tree` grep); per-ADR test `dap/arch-tests/tests/adr_0009_banned_dependencies.rs`
 
 ## Context
 
