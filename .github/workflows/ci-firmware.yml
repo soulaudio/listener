@@ -263,6 +263,13 @@ jobs:
         with:
           workspaces: "dap/bootloader -> target"
 
+      # The repo-root .cargo/config.toml sets `linker = "flip-link"` for
+      # thumbv7em, and dap/bootloader has no override (unlike board-h7a3), so the
+      # release link needs flip-link on PATH. rust-cache keeps ~/.cargo/bin, so
+      # this is a no-op on a warm cache.
+      - name: Install flip-link (stack overflow protection linker)
+        run: cargo install flip-link --version 0.1.12 --locked
+
       - name: cargo fmt --check
         run: cargo fmt --check
 
@@ -338,7 +345,7 @@ jobs:
           workspaces: "dap -> target"
 
       - name: Install flip-link (stack overflow protection linker)
-        run: cargo install flip-link
+        run: cargo install flip-link --version 0.1.12 --locked
 
       - name: cargo clippy --workspace --all-targets (host)
         run: cargo clippy --workspace --all-targets -- -D warnings
@@ -577,7 +584,7 @@ jobs:
             dap -> target
 
       - name: Install flip-link (the dap/ board build links with it)
-        run: cargo install flip-link
+        run: cargo install flip-link --version 0.1.12 --locked
 
       - name: Run the memory-budget gate
         run: cargo xtask memory

@@ -6,9 +6,7 @@ edition = "2021"
 publish = false
 description = "Host-testable USB Mass Storage (Bulk-Only Transport + minimal SCSI) core: pure CBW/CSW + command dispatch, no USB/SD/embassy. The board wires bulk endpoints + the SD BlockDevice to it (#102)."
 
-[features]
-# Route internal logging to defmt on the board; no-op (host) by default.
-defmt = ["dep:defmt"]
+# Dependency-free: the crate logs nothing (firmware logging goes through
+# dap-core's obs facade, ADR 0017), so it has no defmt feature.
 
 [dependencies]
-defmt = { version = "1", optional = true }

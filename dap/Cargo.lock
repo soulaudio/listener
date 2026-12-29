@@ -1876,9 +1876,6 @@ dependencies = [
 [[package]]
 name = "msc-scsi"
 version = "0.1.0"
-dependencies = [
- "defmt 1.2.0",
-]
 
 [[package]]
 name = "multiversion"

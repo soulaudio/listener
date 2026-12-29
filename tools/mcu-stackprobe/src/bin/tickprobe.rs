@@ -168,12 +168,17 @@ fn main() -> ! {
     // the loop yields the overall peak = max(open, render, steady-state).
     let mut last_render_ms: Option<u64> = None;
     let mut now_ms: u64 = 0;
+    // The library the render reads. The board passes its SD `.soulidx` catalog,
+    // or `FixtureLibrary` when the card has none; QEMU has no card, so this is
+    // the board's no-catalog path.
+    let fixture = dap_core::library::FixtureLibrary;
+    let library: &dyn dap_core::library::Library = &fixture;
     // Snapshot right after the first tick (open + first render) for context.
-    let _ = firmware::step(app, now_ms, &mut last_render_ms);
+    let _ = firmware::step(app, now_ms, &mut last_render_ms, library);
     let after_first_tick = stackmeasure::measure(painted_hi).0;
     now_ms += 20;
     for _ in 0..8 {
-        let _ = firmware::step(app, now_ms, &mut last_render_ms);
+        let _ = firmware::step(app, now_ms, &mut last_render_ms, library);
         now_ms += 20;
     }
 
