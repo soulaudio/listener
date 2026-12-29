@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14 (recorded; the decision predates this record)
-- Enforced by: `tools/mcu-stackprobe`; `run_within_budget` (`dap/sim/tests/stack_highwater.rs`)
+- Enforced by: `tools/mcu-stackprobe`; `run_within_budget` (`dap/sim/tests/stack_highwater.rs`); per-ADR test `dap/arch-tests/tests/adr_0006_stack_headroom_is_measured.rs`
 
 ## Context
 

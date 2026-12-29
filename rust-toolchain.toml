@@ -1,0 +1,20 @@
+# The repo's Rust toolchain (ADR 0023, docs/guardrails/rust.md).
+#
+# Pinned to an exact release, not a floating "stable": a new stable can bring
+# clippy lints and codegen changes the local hooks never saw, so the same commit
+# could pass locally and fail in CI. 1.100.1 is the release the CI "stable" jobs
+# already ran when it was pinned. rustup searches up from the working directory,
+# so this file governs the root, dap/ and eink-ui/ workspaces.
+#
+# Two places use another toolchain on purpose, both outside this file's reach:
+#   - tools/mcu-stackprobe/rust-toolchain.toml (1.100.0): part of a measured
+#     stack budget, see that file.
+#   - tools/mcu-stackprobe/check-stack.sh: `cargo +nightly` for
+#     `-Z emit-stack-sizes`.
+# Bumping this pin is deliberate: change it, the matching
+# `dtolnay/rust-toolchain@<version>` lines in .github/workflows/, and re-run
+# `cargo xtask verify` in the same change.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy", "llvm-tools"]
+targets = ["thumbv7em-none-eabihf"]

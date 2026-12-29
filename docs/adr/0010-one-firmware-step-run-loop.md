@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14 (recorded; the decision predates this record)
-- Enforced by: `firmware_step_runs_the_boards_stub_wiring_without_panicking`, `firmware_step_pumps_real_audio_and_refreshes_the_display` (`dap/sim/tests/firmware_step.rs`)
+- Enforced by: `firmware_step_runs_the_boards_stub_wiring_without_panicking`, `firmware_step_pumps_real_audio_and_refreshes_the_display` (`dap/sim/tests/firmware_step.rs`); per-ADR test `dap/arch-tests/tests/adr_0010_one_firmware_step_run_loop.rs`
 
 ## Context
 

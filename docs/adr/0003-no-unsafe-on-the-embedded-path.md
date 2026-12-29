@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14 (recorded; the decision predates this record)
-- Enforced by: `tools/check-forbid-unsafe.sh` + `#![forbid(unsafe_code)]` in each embedded crate
+- Enforced by: `tools/check-forbid-unsafe.sh` + `#![forbid(unsafe_code)]` in each embedded crate; per-ADR test `dap/arch-tests/tests/adr_0003_no_unsafe.rs`
 
 ## Context
 

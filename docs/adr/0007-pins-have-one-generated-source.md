@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14 (recorded; the decision predates this record)
-- Enforced by: `the_pinmap_is_current`, `the_board_takes_its_pins_from_the_generated_map`, `the_devboard_pins_the_board_uses_are_declared_in_the_profile` (`dap/arch-tests/tests/hardware_slices.rs`)
+- Enforced by: `the_pinmap_is_current`, `the_board_takes_its_pins_from_the_generated_map`, `the_devboard_pins_the_board_uses_are_declared_in_the_profile` (`dap/arch-tests/tests/hardware_slices.rs`); per-ADR test `dap/arch-tests/tests/adr_0007_pins_have_one_source.rs`
 
 ## Context
 

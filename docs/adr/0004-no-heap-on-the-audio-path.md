@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14 (recorded; the decision predates this record)
-- Enforced by: `audio_path_steady_state_pump_allocates_zero_heap_bytes` (`dap/sim/tests/no_alloc.rs`); `now_playing_display_path_is_alloc_free` (`dap/sim/tests/alloc_policy.rs`)
+- Enforced by: `audio_path_steady_state_pump_allocates_zero_heap_bytes` (`dap/sim/tests/no_alloc.rs`); `now_playing_display_path_is_alloc_free` (`dap/sim/tests/alloc_policy.rs`); per-ADR test `dap/arch-tests/tests/adr_0004_no_heap_on_the_audio_path.rs`
 
 ## Context
 

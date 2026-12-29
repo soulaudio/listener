@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14 (recorded; the decision predates this record)
-- Enforced by: `tools/check-arch-boundaries.sh` + `dap/arch-tests/tests/firmware_layering.rs`
+- Enforced by: `tools/check-arch-boundaries.sh` + `dap/arch-tests/tests/firmware_layering.rs`; per-ADR test `dap/arch-tests/tests/adr_0002_slices_dont_cross_import.rs`
 
 ## Context
 

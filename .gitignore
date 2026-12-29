@@ -104,3 +104,7 @@ test_*.txt
 hardware/bom/catalogue.db
 hardware/bom/catalogue.db-journal
 hardware/bom/catalogue.db-wal
+
+# Personal Claude Code overrides (docs/guardrails/agent-config.md). The rest of
+# .claude/ is shared agent config and is committed (ADR 0022).
+.claude/settings.local.json

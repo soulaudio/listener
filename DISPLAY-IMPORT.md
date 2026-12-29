@@ -35,8 +35,8 @@ good-display.com download center.
 
 Standalone, spreadsheet-driven FreeCAD part (not imported):
 
-- File: `D:/dev/soulaudio/parts/GDEY0397T81P.FCStd`
-- Builder: `D:/dev/soulaudio/parts/build_gdey0397t81p.py` (re-runnable)
+- File: `<parts dir>/GDEY0397T81P.FCStd`
+- Builder: `<parts dir>/build_gdey0397t81p.py` (re-runnable)
 - Contents (separate colored parts in a `DisplayParts` group):
   - `ModuleFrame` — white/light-gray frame slab (56.24 × 96.62 × 0.92),
     recess-cut for the active area well

@@ -17,6 +17,16 @@ Two rules govern the set:
 > A decision worth an ADR is worth a test; a test that guards an architectural
 > boundary is worth an ADR.
 
+Coverage is a gate, not a habit. `adr_registry.rs` also fails the build when:
+
+1. an ADR has no architecture test that cites it (`adr::<CONST>` in a file
+   under `dap/arch-tests/tests/`). ADRs enforced outside this crate (a shell
+   gate, a `dap/sim` test, a compile-time `assert!`) have a per-ADR file
+   `adr_NNNN_<topic>.rs` that proves the enforcer still exists and is wired;
+2. line 3 of an ADR is not a valid `- Status:` line;
+3. the index below misses an ADR, or links one that does not exist;
+4. an architecture test is empty or `#[ignore]`d.
+
 ## Format
 
 ```
@@ -55,6 +65,9 @@ Two rules govern the set:
 | [0018](0018-every-slice-has-a-health-check.md) | Every slice adapter implements `HealthCheck`; doctor runs integration checks | `every_slice_reports_health` |
 | [0019](0019-usb-vendor-product-identity.md) | USB vendor/product identity (pid.codes `0x1209`; Test PID is prototype-only) | `usb_identity.rs` |
 | [0020](0020-firmware-update-via-embassy-boot.md) | Over-USB firmware update via embassy-boot A/B; `dap/bootloader` is the lone `unsafe` crate | convention (`check-forbid-unsafe.sh` exception) + on-hardware boot/rollback |
+| [0021](0021-commits-and-pr-titles-follow-the-shared-convention.md) | Commits and PR titles follow the shared convention (53 shared vectors) | `adr_0021_commit_convention.rs` |
+| [0022](0022-agent-config-lives-in-the-repo.md) | Agent config (skills, MCP, settings) lives in the repo | `adr_0022_agent_config.rs` + `scripts/guardrails/agent-config-check.py` |
+| [0023](0023-size-limits-and-the-toolchain-pin-are-gates.md) | Size limits (400-line ratchet) and an exact toolchain pin | `adr_0023_size_and_toolchain.rs` |
 
 Policy guards that fail the build but are **not** architecture boundaries —
 credential hygiene (`credentials_hygiene.rs`), release perf budgets, sourcing

@@ -51,8 +51,15 @@ cd dap && cargo build -p board-h7a3 --target thumbv7em-none-eabihf --features ha
 ```
 
 Git hooks are opt-in per clone and run the same gates: `lefthook install`, after
-which `pre-commit` runs `cargo xtask precommit` and `pre-push` runs
-`cargo xtask verify`.
+which `pre-commit` formats staged Rust and runs `cargo xtask precommit`, `commit-msg`
+checks the message, and `pre-push` runs `cargo xtask verify` plus the guardrail
+checks (commit vectors, ADR coverage, size limits, toolchain pin, agent config).
+If your machine uses a global `core.hooksPath` dispatcher that already runs the
+repo's lefthook, skip `lefthook install`. Details:
+[docs/guardrails/gates.md](docs/guardrails/gates.md).
+
+The Rust toolchain is pinned in `rust-toolchain.toml`; rustup installs it on first
+use.
 
 ## The rules the codebase keeps
 
@@ -100,14 +107,20 @@ same PR.
   merge result, not just on your branch.
 - Commit messages and PR titles follow
   [Conventional Commits](https://www.conventionalcommits.org) (`fix(dap): ...`,
-  `feat(eink-ui): ...`). `cargo xtask check-commit-msg` enforces it locally and
-  CI enforces it again.
+  `feat(eink-ui): ...`), as summarised in
+  [docs/guardrails/workflow.md](docs/guardrails/workflow.md): header max 100
+  characters, PR title max 90, no AI attribution. An issue key in the PR title
+  is optional; outside contributors leave it out. `cargo xtask check-commit-msg`
+  enforces it locally and CI enforces it again (title and every commit).
+- PRs are merged by **squash only**, so the PR title becomes the commit on `main`.
 - Keep a PR to one change. Two unrelated fixes are two PRs.
 - Say what you did and why. If it is a bug fix, say how to reproduce the bug.
 - Run `cargo xtask verify` first. It mirrors the CI gate, so a green local run is
   a good sign, though CI also runs the QEMU and cross-build legs.
-- One check, `CI success`, is required to merge. It aggregates every other job,
-  so if you add a CI job, add it to that job's `needs` in the same commit.
+- `CI success` is required to merge. It aggregates every job in
+  `ci-firmware.yml`, so if you add a job there, add it to that job's `needs` in
+  the same commit. `CI - Guardrails` and `PR - Title` run the repo-standard
+  checks next to it.
 
 ## Reporting bugs
 

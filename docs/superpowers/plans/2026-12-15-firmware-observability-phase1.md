@@ -16,7 +16,7 @@
 - The ADR registry stays in 1:1 sync: any new ADR const in `dap/arch-tests/src/adr.rs::ALL` **must** ship with `docs/adr/NNNN-slug.md`, a `docs/adr/README.md` index row, and a `tools/adr-paths.sh` var, or `every_adr_is_registered` fails.
 - Phase-1 logging firmware crates = `dap-core`, `storage-fat32`, `board-h7a3`. `eink-ssd1677` is untouched (display stays `StubDisplay`).
 - Target triple: `thumbv7em-none-eabihf`. Host tests run on the native target.
-- Workspace commands run from `D:/dev/soulaudio/listener/dap` unless noted. Arch-tests run from `dap/arch-tests`.
+- Workspace commands run from `<repo>/dap` unless noted. Arch-tests run from `dap/arch-tests`.
 
 ---
 

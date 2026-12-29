@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14 (recorded; the decision predates this record)
-- Enforced by: convention (`const PRELOAD: usize = 0` in `dap/board-h7a3/src/main.rs`)
+- Enforced by: `const PRELOAD: usize = 0` in `dap/board-h7a3/src/main.rs`; per-ADR test `dap/arch-tests/tests/adr_0011_one_resident_decoder.rs`
 
 ## Context
 

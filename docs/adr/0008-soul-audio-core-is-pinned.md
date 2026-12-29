@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14 (recorded; the decision predates this record)
-- Enforced by: `.github/soul-audio-core.pin` + the pin-drift CI job; `tools/soul-audio-core-pin.sh`
+- Enforced by: `.github/soul-audio-core.pin` + the pin-drift CI job; `tools/soul-audio-core-pin.sh`; per-ADR test `dap/arch-tests/tests/adr_0008_soul_audio_core_is_pinned.rs`
 
 ## Context
 

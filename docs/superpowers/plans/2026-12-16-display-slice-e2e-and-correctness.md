@@ -14,8 +14,8 @@
 - Driver bus stays async `embedded_hal_async::spi::SpiDevice`/`DelayNs` + blocking `embedded_hal::digital` DC/RST/BUSY.
 - Every behavioral fix carries a cited comment (datasheet §/Waveshare fn) + a `// hardware-validate at bring-up` note — the board is SWD-dead; docs are the oracle.
 - `epd-waveshare` BANNED (ADR 0009); the Waveshare C reference is documentation only.
-- Run `cargo fmt --all` in `D:/dev/soulaudio/listener/dap` before every commit; pre-commit runs `clippy -D warnings` + fmt check; `cargo xtask verify` (outer root) is the final gate. Do NOT `git push` (the coordinator pushes).
-- Two workspaces: `epd-ssd167x` + `dap/sim` + arch-tests in `dap/`; `cargo xtask` in the outer `D:/dev/soulaudio/listener`.
+- Run `cargo fmt --all` in `<repo>/dap` before every commit; pre-commit runs `clippy -D warnings` + fmt check; `cargo xtask verify` (outer root) is the final gate. Do NOT `git push` (the coordinator pushes).
+- Two workspaces: `epd-ssd167x` + `dap/sim` + arch-tests in `dap/`; `cargo xtask` in the outer `<repo>`.
 - **No new dependencies** — `MockDisplay` is built into `embedded-graphics`; `SimDisplay` (Gray4+PNG) + `image` already exist in `dap/sim`; `tokio`+`embedded-hal-mock` already in `epd-ssd167x`. (The spec floated `embedded-graphics-simulator` + `insta`; this plan omits both as redundant — `SimDisplay` covers Gray4 full-screen + PNG, and the golden SPI stream is the real lock, with PNG kept as a saved non-golden artifact like `ui_headless.rs`.)
 
 ## File Structure

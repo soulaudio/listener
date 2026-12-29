@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14 (recorded; the decision predates this record)
-- Enforced by: `every_ato_module_has_a_check_build`, `vendored_parts_match_the_specs_picks` (`dap/arch-tests/tests/hardware_slices.rs`)
+- Enforced by: `every_ato_module_has_a_check_build`, `vendored_parts_match_the_specs_picks` (`dap/arch-tests/tests/hardware_slices.rs`); per-ADR test `dap/arch-tests/tests/adr_0014_hardware_slice_rules.rs`
 
 ## Context
 

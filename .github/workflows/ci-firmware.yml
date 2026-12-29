@@ -41,9 +41,9 @@
 #                                      (hardware.yml only; a v7.0.2 bump is open
 #                                       but cannot be validated — see below)
 #   atopile/setup-atopile     v1.8     a44779655197de0f408861581669f09b2145bc33
-#   dtolnay/rust-toolchain    @1.87    (pinned to a specific stable release for
-#                                       reproducible builds; update periodically
-#                                       to track new stable releases)
+#   dtolnay/rust-toolchain    @1.100.1 (the repo pin in rust-toolchain.toml,
+#                                       ADR 0023; bump both together. Every job
+#                                       uses it except the two below)
 #   dtolnay/rust-toolchain    @1.100.0 (the dynamic QEMU stack job only — its
 #                                       output is a GATED MEASUREMENT and the
 #                                       stack high-water depends on the compiler,
@@ -75,7 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@1.87
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt
 
@@ -111,7 +111,7 @@ jobs:
       - uses: ./.github/actions/checkout-soul-audio-core
 
       # @stable: recent cargo-deny needs rustc >= 1.88.
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
@@ -142,7 +142,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@1.87
+      - uses: dtolnay/rust-toolchain@1.100.1
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
@@ -207,8 +207,8 @@ jobs:
       - uses: ./.github/actions/checkout-soul-audio-core
 
       # Embassy 0.6's dependency stack uses let-chains (stabilized in Rust 1.88),
-      # so board-h7a3 needs a newer toolchain than the repo's 1.87 MSRV jobs.
-      - uses: dtolnay/rust-toolchain@stable
+      # so board-h7a3 used a newer toolchain than the old 1.87 jobs; all now use the 1.100.1 pin.
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: thumbv7em-none-eabihf
 
@@ -254,7 +254,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: thumbv7em-none-eabihf
           components: rustfmt, clippy
@@ -305,7 +305,7 @@ jobs:
       # soul-audio-core — it must exist on disk even for a format-only job.
       - uses: ./.github/actions/checkout-soul-audio-core
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt
 
@@ -317,7 +317,7 @@ jobs:
   #
   # Mirrors test-dap / build-board-h7a3 below: stable toolchain (dap's
   # Embassy 0.6 stack uses let-chains, which need Rust 1.88+, newer than the
-  # root's 1.87 MSRV jobs), `workspaces: "dap -> target"` cache scoping.
+  # the repo pin), `workspaces: "dap -> target"` cache scoping.
   # Lints the host-only dap-core/dap-sim code (board-h7a3's bin is
   # required-features-gated off on host builds) and separately lints the
   # thumbv7em cross-build of board-h7a3 under its `hardware` feature, which
@@ -335,7 +335,7 @@ jobs:
       # The dap workspace path-deps soul-audio-core as a repo sibling.
       - uses: ./.github/actions/checkout-soul-audio-core
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: thumbv7em-none-eabihf
           components: clippy
@@ -378,7 +378,7 @@ jobs:
       # The dap workspace path-deps soul-audio-core as a repo sibling.
       - uses: ./.github/actions/checkout-soul-audio-core
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
@@ -443,7 +443,7 @@ jobs:
   #
   # mcu-stackprobe is its own standalone single-crate `[workspace]`, outside
   # the root workspace (own Cargo.lock, nightly-only `-Z` flag), hence the
-  # separate toolchain (nightly, not the repo's pinned 1.87) and its own
+  # separate toolchain (nightly, not the repo pin 1.100.1) and its own
   # rust-cache workspace scope below.
   # ---------------------------------------------------------------------------
   mcu-stack-budget:
@@ -572,7 +572,7 @@ jobs:
       # The dap workspace path-deps soul-audio-core as a repo sibling.
       - uses: ./.github/actions/checkout-soul-audio-core
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: thumbv7em-none-eabihf
           components: llvm-tools-preview
@@ -606,8 +606,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      # @stable, not @1.87: cargo-machete's recent releases need rustc >= 1.88.
-      - uses: dtolnay/rust-toolchain@stable
+      # The repo pin (>= 1.88): cargo-machete's recent releases need rustc >= 1.88.
+      - uses: dtolnay/rust-toolchain@1.100.1
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
@@ -691,8 +691,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      # @stable, not @1.87: cargo-audit's recent releases need rustc >= 1.88.
-      - uses: dtolnay/rust-toolchain@stable
+      # The repo pin (>= 1.88): cargo-audit's recent releases need rustc >= 1.88.
+      - uses: dtolnay/rust-toolchain@1.100.1
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
@@ -781,7 +781,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt
 
@@ -797,7 +797,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy
 
@@ -817,7 +817,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: thumbv7em-none-eabihf
 
@@ -840,7 +840,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:

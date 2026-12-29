@@ -1,0 +1,20 @@
+# What a machine needs for this repo's agent setup (docs/guardrails/agent-config.md).
+# programs: every .mcp.json command, the tools the skills drive, and what the git
+# hooks and guardrail checks call. rustup installs the pinned toolchain from
+# rust-toolchain.toml on first use.
+programs:
+  # .mcp.json + the embedded-debugger skill (hardware work only)
+  - embedded-debugger-mcp   # cargo install --git https://github.com/adancurusul/embedded-debugger-mcp --rev b6d4d8b3c35178104c2e45a7a180cca1f8adf81a embedded-debugger-mcp
+  - probe-rs                # 0.32+: has the STM32H7A3 target
+  - uvx                     # runs stm32-docs from a pinned commit
+  # git hooks + guardrails
+  - git
+  - cargo
+  - rustup
+  - rustfmt
+  - rust-analyzer
+  - flip-link               # the thumbv7em linker (pre-push cross-build)
+  - python3                 # agent-config check, tools/*.py
+  - lefthook
+env: []                     # no ${VAR} in .mcp.json; distributor keys (.env) are optional and local
+capabilities: [lsp, embedded]  # lsp: rust-analyzer-lsp; embedded: probe-rs + embedded-debugger-mcp + uvx

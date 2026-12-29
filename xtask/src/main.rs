@@ -67,11 +67,32 @@ enum Commands {
     /// Full pre-push / CI gate (lefthook `pre-push`): precommit, plus the
     /// dap/ board-h7a3 thumbv7em clippy + build, and `cargo test` in dap/.
     Verify,
-    /// Validate a commit-message file against the Conventional Commits +
-    /// no-AI-attribution policy (lefthook `commit-msg`).
+    /// Validate a commit-message file against the shared commit convention
+    /// (lefthook `commit-msg`; ADR 0021, docs/guardrails/workflow.md).
     CheckCommitMsg {
         /// Path to the commit-message file (lefthook passes this as `{1}`).
         path: String,
+    },
+    /// Validate a PR title (CI). `KEY_OPTIONAL=1` drops the trailing issue key.
+    CheckPrTitle {
+        /// The PR title.
+        title: String,
+    },
+    /// Check every non-merge commit in a range, e.g. `origin/main..HEAD` (CI).
+    CheckCommits {
+        /// A git revision range.
+        range: String,
+    },
+    /// Check the headers that landed on `main` in a range (CI on push).
+    CheckMain {
+        /// A git revision range.
+        range: String,
+    },
+    /// Run the checker against the shared cases in
+    /// `docs/guardrails/commit-vectors.json` (pre-push + CI).
+    CommitVectors {
+        /// Another vectors file (default: docs/guardrails/commit-vectors.json).
+        file: Option<String>,
     },
     /// Local e-ink preview via dap-sim's `eink_preview` bin — in sync with what
     /// `board-h7a3` draws on the panel. `--window` opens a live GUI window; else
@@ -123,11 +144,20 @@ fn main() -> Result<()> {
         Commands::Doctor => doctor::run(),
         Commands::Precommit => gate::precommit(),
         Commands::Verify => gate::verify(),
-        Commands::CheckCommitMsg { path } => commit_msg::check(&path),
+        Commands::CheckCommitMsg { path } => convention("check-commit-msg", Some(path)),
+        Commands::CheckPrTitle { title } => convention("check-pr-title", Some(title)),
+        Commands::CheckCommits { range } => convention("check-commits", Some(range)),
+        Commands::CheckMain { range } => convention("check-main", Some(range)),
+        Commands::CommitVectors { file } => convention("commit-vectors", file),
         Commands::Preview { args } => preview::run(args),
         Commands::Bench { selftest, compare } => bench::run(bench::BenchArgs { selftest, compare }),
         Commands::Memory { frames } => memory::run(memory::MemoryArgs { frames }),
         Commands::GenLogo { check } => gen_logo::run(gen_logo::GenLogoArgs { check }),
         Commands::Gallery { args } => gallery::run(args),
     }
+}
+
+/// Run a commit-convention command (`commit_msg::cli`) as an xtask result.
+fn convention(cmd: &str, arg: Option<String>) -> Result<()> {
+    commit_msg::cli(cmd, arg).map_err(|e| anyhow::anyhow!(e))
 }
