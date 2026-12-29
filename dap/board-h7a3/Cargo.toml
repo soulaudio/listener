@@ -36,11 +36,10 @@ hardware = ["dep:embassy-executor", "dep:embassy-time", "dep:embassy-stm32",
             "dep:cortex-m-rt", "dep:cortex-m", "dep:defmt", "dep:defmt-rtt", "dep:panic-probe",
             "dep:soul-audio-core", "dep:static_cell", "dep:dap-core", "dep:dap-hw-spec",
             "dep:embedded-sdmmc", "dep:embedded-hal-bus", "dep:embedded-hal", "dep:storage-fat32",
-            "dep:heapless", "dep:embassy-usb", "dep:msc-scsi", "msc-scsi/defmt",
+            "dep:heapless", "dep:embassy-usb", "dep:msc-scsi",
             "dep:soul-usb-protocol",
-            "dep:embassy-boot-stm32", "dep:embassy-usb-dfu", "dep:embassy-embedded-hal",
+            "dep:embassy-boot-stm32", "dep:embassy-embedded-hal",
             "dep:embassy-sync", "embassy-boot-stm32/defmt",
-            "embassy-usb-dfu/application", "embassy-usb-dfu/defmt",
             # Real e-ink panel pipeline (board Display port + SSD1677 driver) — part of
             # the normal product boot; display-bringup/eink-bench override it.
             "dep:epd-ssd167x", "dep:eink-content", "dep:embedded-graphics",
@@ -142,14 +141,13 @@ msc-scsi = { path = "../msc-scsi", optional = true }
 soul-usb-protocol = { path = "../usb-protocol", optional = true }
 # Over-USB firmware update (#103, Phase 3b): the app side of the embassy-boot A/B
 # scheme. `embassy-boot-stm32` gives the FirmwareUpdater/FirmwareState to confirm
-# the trial boot (`mark_booted`) and arm an update (`mark_dfu`); `embassy-usb-dfu`
-# (application feature) adds the runtime DFU interface that, on DFU_DETACH, reboots
-# into the bootloader's DFU mode. `embassy-embedded-hal` names the BlockingPartition
+# the trial boot (`mark_booted`) and arm an update (`mark_dfu`). The update is armed
+# over the vendor interface's `EnterDfu` command, so there is no embassy-usb-dfu
+# runtime interface (see main.rs). `embassy-embedded-hal` names the BlockingPartition
 # the FirmwareUpdater borrows; `embassy-sync` for the blocking Flash Mutex. The one
 # `unsafe` jump stays in dap/bootloader (ADR 0020); these application APIs are safe
 # (`mark_*` + `SCB::sys_reset`), so this crate stays `#![forbid(unsafe_code)]`.
 embassy-boot-stm32   = { version = "0.8", optional = true }
-embassy-usb-dfu      = { version = "0.3", optional = true }
 # embassy-sync 0.8 (the version embassy-boot-stm32 0.8 uses for the Flash Mutex) also
 # backs the display pipeline's shared-framebuffer blocking mutex. embassy-embedded-hal is
 # declared once above (shared by the e-ink BlockingAsync adapter and the BlockingPartition).
